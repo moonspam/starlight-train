@@ -40,6 +40,8 @@ async function go(next: CameraMode) {
     busy = false;
   }
 }
+// 에나의 키: 주소의 #gemini=키를 이 브라우저에 옮겨 두고 주소창에서 지운다. 승차권 안내보다 먼저 (net/ena.ts)
+const enaCode = enaKey();
 // HUD(로딩 화면)를 가장 먼저 띄운다. 렌더러 초기화·에셋 로딩 동안 승차권과 진행률이 보여야 한다.
 const hud = createHud({
   onDraw: () => void go(mode === 'window' ? 'seat' : 'window'),
@@ -92,7 +94,7 @@ const hud = createHud({
       busy = false;
     }
   },
-}, Boolean(roomCode()), Boolean(enaKey(location.hash)));
+}, Boolean(roomCode()), Boolean(enaCode));
 
 /** 친구 초대: 객실을 만들고(이미 있으면 그 객실) 초대 주소를 복사·공유한 뒤 탄다. */
 function invite() {
@@ -344,11 +346,10 @@ alone();
 const invited = roomCode();
 agreed = Boolean(invited);
 if (invited) void ride(invited);
-const enaCode = invited ? undefined : enaKey(location.hash); // 친구 객실에서는 아직 타지 않는다
-if (enaCode) {
+if (enaCode && !invited) { // 친구 객실에서는 아직 타지 않는다
   ena = createEna(enaCode, outside, {
     reply: (text) => hud.addChat(ENA_NAME, text, false),
-    error: (kind) => hud.note(kind === 'busy' ? '에나가 오늘 이야기를 많이 해서 쉬고 있어요. 조금 뒤에 다시 말 걸어 주세요.' : '에나에게 말이 닿지 않았어요.', 8000),
+    error: (kind) => hud.note({ busy: '에나가 오늘 이야기를 많이 해서 쉬고 있어요. 조금 뒤에 다시 말 걸어 주세요.', key: 'Gemini 키가 맞지 않아요. 주소에 #gemini=키 를 붙여 다시 넣어 주세요.', off: '에나에게 말이 닿지 않았어요.' }[kind], 8000),
   });
   alone();
 }
