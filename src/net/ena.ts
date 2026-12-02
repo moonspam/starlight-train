@@ -73,6 +73,10 @@ export function reply(data: unknown): string {
     .trim().replace(/^에나\s*[:：]\s*/, '');
 }
 
+/** 답을 띄우기까지 걸리는 시간(ms): 사람이 읽고 치는 것처럼 1초에 글자마다 0.045초, 최대 4초. 묻고 나서부터 센다. */
+export const typing = (text: string) => Math.min(4000, 1000 + text.length * 45);
+const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
+
 /** 무료 한도를 다 쓰고 나서 기다려야 하는 시간(ms). Google이 알려 주면 그 값, 아니면 1분. */
 export function restFor(body: string): number {
   const seconds = Number(/"retryDelay"\s*:\s*"(\d+(?:\.\d+)?)s"/.exec(body)?.[1]);
@@ -97,6 +101,11 @@ export function createEna(key: string, scene: () => string, on: { reply(text: st
     if (busy) { pending = true; return; }
     if (Date.now() < restUntil) return; // 쉬는 중에는 묻지 않는다 (말은 쌓아 두었다가 다음에 함께 보낸다)
     busy = true;
+    const started = Date.now();
+    const answer = async (text: string) => { // 너무 빨리 답하지 않게, 물은 때부터 typing만큼 지난 뒤에 띄운다
+      await wait(typing(text) - (Date.now() - started));
+      on.reply(text);
+    };
     try {
       const res = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
         method: 'POST',
@@ -113,7 +122,7 @@ export function createEna(key: string, scene: () => string, on: { reply(text: st
         if (res.status === 429) {
           const ms = restFor(body);
           restUntil = Date.now() + ms;
-          if (!told) on.reply(sleepy(ms)); // 쉬는 동안 한 번만. 대화 기록에는 넣지 않는다 (Gemini가 한 말이 아니다)
+          if (!told) await answer(sleepy(ms)); // 쉬는 동안 한 번만. 대화 기록에는 넣지 않는다 (Gemini가 한 말이 아니다)
           told = true;
           return;
         }
@@ -127,7 +136,7 @@ export function createEna(key: string, scene: () => string, on: { reply(text: st
       if (text) {
         told = false;
         lines.push({ who: ENA_NAME, text });
-        on.reply(text);
+        await answer(text);
       } else {
         console.warn('[ena] 답에서 말을 찾지 못했다. 맨 위 칸:', data && typeof data === 'object' ? Object.keys(data) : typeof data, body.slice(0, 300));
         on.error('off');

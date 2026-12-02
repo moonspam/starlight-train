@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from 'vitest';
-import { createEna, enaKey, prompt, reply, restFor, sleepy } from './ena';
+import { createEna, enaKey, prompt, reply, restFor, sleepy, typing } from './ena';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -56,14 +56,16 @@ test('when the free quota runs out, Ena says once that she is resting and does n
   const said: string[] = [];
   const ena = createEna('k', () => '밀밭역', { reply: (text) => said.push(text), error: () => said.push('error') });
   ena.say('노을', '안녕');
-  await vi.waitFor(() => expect(said).toEqual([sleepy(45_000)]));
+  await vi.advanceTimersByTimeAsync(5000); // 답은 조금 기다렸다 뜬다
+  expect(said).toEqual([sleepy(45_000)]);
   ena.say('노을', '자?');
   ena.say('노을', '일어나');
   await Promise.resolve();
   expect(fetch).toHaveBeenCalledTimes(1); // 쉬는 동안은 묻지 않고, 졸린 말도 되풀이하지 않는다
   vi.advanceTimersByTime(46_000);
   ena.say('노을', '이제 괜찮아?');
-  await vi.waitFor(() => expect(said.at(-1)).toBe('다시 왔어!'));
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(said.at(-1)).toBe('다시 왔어!');
   expect(JSON.parse((fetch.mock.calls[1] as unknown as [string, { body: string }])[1].body).input).toContain('노을: 자?'); // 쉬는 동안 한 말도 함께 보낸다
   vi.useRealTimers();
 });
@@ -74,4 +76,18 @@ test('reads how long to rest, and tells a long rest from a short one', () => {
   expect(restFor('quota exceeded')).toBe(60_000);
   expect(sleepy(60_000)).toContain('조금 이따');
   expect(sleepy(5 * 3_600_000)).toContain('내일');
+});
+
+test('waits a moment before answering, longer for longer answers', async () => {
+  expect(typing('응!')).toBe(1090);
+  expect(typing('가'.repeat(200))).toBe(4000);
+  vi.useFakeTimers();
+  vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ steps: [{ type: 'model_output', content: [{ type: 'text', text: '안녕!' }] }] }), { status: 200 })));
+  const said: string[] = [];
+  createEna('k', () => '밀밭역', { reply: (text) => said.push(text), error: () => said.push('error') }).say('노을', '안녕');
+  await vi.advanceTimersByTimeAsync(900);
+  expect(said).toEqual([]); // 아직
+  await vi.advanceTimersByTimeAsync(300);
+  expect(said).toEqual(['안녕!']);
+  vi.useRealTimers();
 });
