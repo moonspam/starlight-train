@@ -7,7 +7,7 @@ import { createHud, stationNames } from './ui';
 import { weatherText } from './ui/weather';
 import { createEna, ENA_NAME, enaKey, forgetKey } from './net/ena';
 import { clean, CHAT_MAX } from './net/filter';
-import { FACING } from './net/riders';
+import { FACING, host } from './net/riders';
 import type { CameraMode, Quality, Rider, WorldState } from './types';
 import type { SwapNotice } from './net/swap';
 
@@ -56,6 +56,7 @@ const hud = createHud({
     aboard = new Set();
     taken.clear();
     asked = undefined;
+    greet = false; // 새 객실은 내가 방장
     hud.showSwap(null);
     hud.setRiders(null);
     hud.setSeats(seat, {});
@@ -135,6 +136,7 @@ function roomCode() {
 }
 const taken = new Set<number>(); // 친구가 앉은 자리
 let asked: string | undefined; // 자리를 바꾸자고 청해 답을 기다리는 친구
+let greet = false; // 초대받아 탔고 아직 방장을 바라보지 않았다 (처음 앉을 때 한 번)
 let seen: { list: Rider[]; self: string } | undefined; // 지난번 목록 (답을 기다리는 표시가 바뀌면 다시 그린다)
 let aboard = new Set<string>(); // 지난번 목록에 있던 사람 (새로 탄 사람을 가려 알린다)
 /** 혼자다: 밖에서 볼 때 내 자리에 앉아 있을 내 모습만 정한다. 에나가 탔으면 맞은편에 앉히고 대화창을 연다. */
@@ -172,7 +174,9 @@ function showRiders(list: Rider[], self: string) {
   const looks: number[] = [];
   for (const rider of list) if (rider.seat >= 0) looks[rider.seat] = rider.look;
   cabin.setFriends(others.map((rider) => rider.seat), looks);
-  void cabin.sit(seat);
+  const first = greet && me && me.seat >= 0 ? host(list, self) : undefined; // 자리가 정해지고 방장이 보이면 그쪽을 본다
+  if (first) greet = false;
+  void cabin.sit(seat, first?.seat);
 }
 let sky: string | undefined; // 친구에게 마지막으로 알린 내 동네의 하늘
 /** 내 동네의 하늘을 친구에게 알린다. 위치를 허용한 사람만 (서울 날씨를 내 동네라고 알리지 않게), 바뀌었을 때만. */
@@ -345,6 +349,8 @@ alone();
 // (같은 쪽 창으로 들어오는 자리일 때. 늦게 정해지거나 반대쪽 자리면 앉은 뒤에 옮긴다. scene/cabin.ts의 sit)
 const invited = roomCode();
 agreed = Boolean(invited);
+greet = Boolean(invited);
+setTimeout(() => { greet = false; }, 20_000); // 탈 때만: 빈 객실이었으면 나중에 온 사람 쪽으로 갑자기 돌지 않게
 if (invited) void ride(invited);
 if (enaCode && !invited) { // 친구 객실에서는 아직 타지 않는다
   ena = createEna(enaCode, who.name, outside, {
@@ -355,6 +361,7 @@ if (enaCode && !invited) { // 친구 객실에서는 아직 타지 않는다
     },
   });
   alone();
+  void cabin.sit(seat, enaSeat); // 날아 들어와 앉으면 에나를 본다
 }
 await go('seat'); // 탑승: 멀리서 창으로 날아 들어와 앉는다
 ena?.greet();

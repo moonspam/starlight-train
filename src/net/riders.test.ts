@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import type { Rider } from '../types';
-import { numbered, readRider, seated, settle } from './riders';
+import { host, numbered, readRider, seated, settle } from './riders';
 
 const rider = (id: string, seat: number, since = 100, name = id): Rider => ({ id, name, look: 0, seat, since });
 
@@ -61,4 +61,10 @@ test('numbers riders who share a name, the same way on every screen and for as l
   expect(show([one('a', 1), one('x', 1, 1, '여명 (2)'), one('b', undefined)])).toEqual({ a: '여명', x: '여명 (2)', b: '여명 (3)' });
   for (const no of [0, -1, 1.5, '2', 100, null]) expect(readRider('a', { name: '달빛', seat: 3, since: 5, no })).not.toHaveProperty('no');
   expect(readRider('a', { name: '달빛', seat: 3, since: 5, no: 2 })).toMatchObject({ name: '달빛', no: 2 });
+});
+
+test('the host is whoever sat first besides me, so a guest who just boarded knows whom to look at', () => {
+  expect(host([rider('me', 2, 900), rider('b', 5, 300), rider('a', 0, 100)], 'me')?.id).toBe('a');
+  expect(host([rider('me', 0, 10), rider('b', 1, 50)], 'me')?.id).toBe('b'); // 내가 먼저 탔어도 나는 빼고
+  expect(host([rider('me', 0), rider('x', -1)], 'me')).toBeUndefined(); // 아직 자리가 없는 사람은 볼 수 없다
 });

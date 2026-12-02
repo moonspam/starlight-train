@@ -8,6 +8,7 @@ export const LOOKS = 2; // 실루엣 모습 수 (Rider.look)
 // 탁자 건너 마주 보는 자리 (0↔2, 1↔3, 4↔6, 5↔7), 그리고 빈 객실을 채우는 순서 (창가부터, 마주 보게)
 export const FACING = [2, 3, 0, 1, 6, 7, 4, 5];
 const ORDER = [0, 2, 1, 3, 4, 6, 5, 7];
+const byFirst = (a: Rider, b: Rider) => a.since - b.since || (a.id < b.id ? -1 : 1); // 먼저 앉은 사람, 동시면 id 순
 
 const WEATHERS: Weather[] = ['clear', 'cloudy', 'rain', 'snow', 'fog', 'storm'];
 /** 친구 동네의 하늘도 바깥 입력이다. 틀리거나 없으면 undefined (그 사람의 다른 값은 그대로 쓴다). */
@@ -56,9 +57,14 @@ export function settle(riders: Rider[], self: string): number {
   const seats = seated(riders);
   const mine = riders.find((rider) => rider.id === self)?.seat ?? -1;
   if (mine >= 0 && seats.get(mine)?.id === self) return mine;
-  const earliest = [...seats.values()].sort((a, b) => a.since - b.since || (a.id < b.id ? -1 : 1));
+  const earliest = [...seats.values()].sort(byFirst);
   for (const rider of earliest) if (!seats.has(FACING[rider.seat])) return FACING[rider.seat];
   return ORDER.find((seat) => !seats.has(seat)) ?? -1;
+}
+
+/** 방장: 나를 빼고 가장 먼저 앉은 사람 (settle이 마주 보게 앉히는 그 사람). 없으면 undefined. */
+export function host(riders: Rider[], self: string): Rider | undefined {
+  return [...seated(riders).values()].filter((rider) => rider.id !== self).sort(byFirst)[0];
 }
 
 /**

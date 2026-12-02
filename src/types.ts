@@ -85,8 +85,11 @@ export interface Cabin {
   intro(ticketTop: () => number): void;
   /** 카메라 전환 연출. 전환이 끝나면 resolve. */
   setMode(mode: CameraMode): Promise<void>;
-  /** 내 자리를 옮긴다 (0..7, glb의 seat 노드). 좌석 시점이면 카메라가 약 1초 동안 옮겨 가고 끝나면 resolve. */
-  sit(seat: number): Promise<void>;
+  /**
+   * 내 자리를 옮긴다 (0..7, glb의 seat 노드). 좌석 시점이면 카메라가 약 1초 동안 옮겨 가고 끝나면 resolve.
+   * look을 주면 창 쪽 대각선 대신 그 자리에 앉은 사람을 바라본다 (같은 자리여도 돌아본다. 탑승해 처음 앉을 때 상대를 보게).
+   */
+  sit(seat: number, look?: number): Promise<void>;
   /**
    * 친구들이 앉은 자리. 자리마다 검은 실루엣이 앉는다.
    * 카메라가 객실 밖에 있을 때는 내 자리에도 실루엣을 둔다 (단체 사진). 혼자일 때도 두되, 혼자 테라스에 서 있을 때는 비운다.

@@ -921,21 +921,23 @@ export function createCabin(): Cabin {
         tween = { from: camera.position.clone(), to: to.clone(), y0, y1: ty, p0: camera.rotation.x, p1, t: 0, dur: 1.2, done };
       });
     },
-    sit(seat) {
+    sit(seat, look) {
       const target = seats[seat];
-      if (!target || seat === mySeat) return Promise.resolve();
+      const other = look === undefined || look === seat ? undefined : seats[look];
+      if (!target || (seat === mySeat && !other)) return Promise.resolve();
       // 창으로 날아드는 중 (탑승, 밖에서 보다 돌아오기): 길은 떠날 때 자리 쪽의 창으로 잡혀 있다.
       // 같은 쪽 자리이고 아직 창을 지나기 전이면 내려앉을 자리만 바꾼다. 아니면 앉은 뒤에 옮긴다 (도중에 바꾸면 화면이 튄다)
       const flight = trip?.kind === 'exterior' && trip.dir < 0 ? trip : undefined;
       if (flight && (flight.t > 1.1 || target.pos.x > 0 !== rightSide())) {
         const landed = flight.done;
-        return new Promise((done) => { flight.done = () => { landed(); void cabin.sit(seat).then(done); }; });
+        return new Promise((done) => { flight.done = () => { landed(); void cabin.sit(seat, look).then(done); }; });
       }
       mySeat = seat;
-      // 처음 시선은 자기 쪽 창을 향한 대각선 (seat-0과 같은 각도를 자리에 맞게 뒤집는다)
-      const view = target.yaw + SEAT_TURN * (target.pos.x < 0 ? 1 : -1) * (Math.cos(target.yaw) > 0 ? 1 : -1);
+      // 처음 시선은 자기 쪽 창을 향한 대각선 (seat-0과 같은 각도를 자리에 맞게 뒤집는다). look이 있으면 그 사람 쪽 (카메라 앞 = -z)
+      const diagonal = target.yaw + SEAT_TURN * (target.pos.x < 0 ? 1 : -1) * (Math.cos(target.yaw) > 0 ? 1 : -1);
+      const view = other ? Math.atan2(target.pos.x - other.pos.x, target.pos.z - other.pos.z) : diagonal;
       SEAT_POS.copy(target.pos);
-      seatTourYaw = view;
+      seatTourYaw = diagonal; // 멍 모드의 자리 장면은 늘 창 쪽
       seatOrigin.copy(target.pos);
       if (mode !== 'seat' || tween || trip || tourCut || reducedMotion.matches) {
         yaw = view;
