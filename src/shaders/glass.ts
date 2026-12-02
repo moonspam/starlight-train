@@ -89,17 +89,20 @@ export function glassMaterial(wipe?: THREE.Texture) {
   const q = uv();
   const edge = smoothstep(0.0, 0.3, max(abs(q.x.sub(0.5)).mul(2).oneMinus().min(1), 0).min(q.y.mul(2.2)).min(q.y.oneMinus().mul(3)));
   const mottle = mx_noise_float(vec3(positionLocal.xy.mul(6), 0)).mul(0.15);
-  let fog: F = mix(float(0.85), float(0.6), edge).add(mottle).mul(fogMode).mul(U.breath);
+  // 따뜻한 낮에도 창 그림을 그릴 때는 닦인 자리가 풍경과 구분될 만큼 김을 남긴다.
+  const drawingDay = wipe ? U.day.mul(smoothstep(0.22, 1, fogMode)) : float(0);
+  const density = mix(U.breath, float(1.35), drawingDay);
+  let fog: F = mix(float(0.85), float(0.6), edge).add(mottle).mul(fogMode);
   if (wipe) fog = fog.mul(mix(texture(wipe, q).r, float(1), fogRegrow));
   const inside = faceDirection.greaterThan(0);
   // 김: 램프 빛을 받은 흐린 흰빛
   const fogCol = mix(vec3(0.55, 0.6, 0.75), vec3(0.95, 0.85, 0.72), U.lamp.mul(0.6)).mul(U.sky.mul(mix(float(0.6), float(0.3), U.day)).add(U.lamp.mul(0.35)).add(0.08)); // 낮엔 하늘빛을 덜 받아 하얗게 날지 않게
   let col: THREE.Node<'vec3'> = fogCol;
-  let alpha: F = clamp(fog.mul(0.82), 0, 0.95);
+  let alpha: F = clamp(fog.mul(density).mul(0.82), 0, 0.95);
   // 밖에서 보면: 불 켜진 창처럼 따뜻한 빛이 가득 (05보다 밝게, 블룸이 잡도록)
   const warm = rgb(0xffc27a).mul(U.lamp.mul(2.2).add(0.35));
   col = inside.select(col, warm);
-  alpha = inside.select(alpha, clamp(fog.mul(0.4).add(0.62), 0, 0.88));
+  alpha = inside.select(alpha, clamp(fog.mul(U.breath).mul(0.4).add(0.62), 0, 0.88));
   m.colorNode = col;
   m.opacityNode = alpha;
   m.mrtNode = mrt({ output, normal: vec4(0, 0, 0, 0) });
