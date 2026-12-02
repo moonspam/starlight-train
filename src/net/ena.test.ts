@@ -7,29 +7,31 @@ function page(hash: string) {
   const store = new Map<string, string>();
   const url = { pathname: '/starlight-train/', search: '', hash };
   vi.stubGlobal('location', url);
-  vi.stubGlobal('history', { replaceState: (_: unknown, __: string, next: string) => { url.hash = next.slice(next.indexOf('#')); } });
+  vi.stubGlobal('history', { replaceState: (_: unknown, __: string, next: string) => { url.hash = next.includes('#') ? next.slice(next.indexOf('#')) : ''; } });
   vi.stubGlobal('localStorage', { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => store.set(k, v), removeItem: (k: string) => store.delete(k) });
   return { url, store };
 }
 
-test('keeps a given key in this browser only and takes it out of the address bar', () => {
-  const key = 'AIza' + 'x'.repeat(35);
-  const { url, store } = page(`#gemini=${key}`);
+test('asks for the key once when #ena has none saved, and never takes it from the address', () => {
+  const key = 'AQ.Ab8RN6Kx-y_z.1234567890abcdefghij';
+  const { url, store } = page('#ena');
+  const asked = vi.fn().mockReturnValueOnce(null).mockReturnValueOnce(` ${key} `);
+  vi.stubGlobal('prompt', asked);
+  expect(enaKey()).toBeUndefined(); // 취소하면 혼자 탄다
   expect(enaKey()).toBe(key);
-  expect(url.hash).toBe('#ena');
   expect([...store.values()]).toEqual([key]);
-  url.hash = '#gemini=AQ.Ab8RN6Kx-y_z.1234567890abcdefghij';
-  expect(enaKey()).toBe('AQ.Ab8RN6Kx-y_z.1234567890abcdefghij'); // 점이 든 새 모양의 키도 받는다
-  url.hash = `#gemini=${key}`;
-  enaKey();
-  url.hash = '#ena';
-  expect(enaKey()).toBe(key); // 다음부터는 #ena만으로
+  expect(enaKey()).toBe(key); // 저장했으니 다시 묻지 않는다
+  expect(asked).toHaveBeenCalledTimes(2);
   url.hash = '';
-  expect(enaKey()).toBeUndefined(); // 붙이지 않으면 타지 않는다
-  url.hash = '#room=abc&gemini=off';
+  expect(enaKey()).toBeUndefined(); // #ena를 붙이지 않으면 타지 않는다
+  // #gemini는 값이 키여도 받지 않고, 저장된 키를 지우고 주소에서 뗀다 (예전 방식을 버리는 길, 공용 PC에서 지우는 스위치)
+  url.hash = `#room=abc&gemini=${key}`;
   expect(enaKey()).toBeUndefined();
   expect(store.size).toBe(0);
-  expect(url.hash).toBe('#room=abc&ena');
+  expect(url.hash).toBe('#room=abc');
+  url.hash = '#gemini=off';
+  expect(enaKey()).toBeUndefined();
+  expect(url.hash).toBe('');
 });
 
 test('sends the scene and recent lines, and takes only the model text back', () => {

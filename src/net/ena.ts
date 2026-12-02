@@ -1,6 +1,7 @@
-// 에나: AI 승객. 주소에 #ena(처음 한 번은 #gemini=키)를 붙여 혼자 타면 맞은편에 앉아 이야기한다.
-// 이 브라우저가 Gemini API를 바로 부른다. 키는 그 사람의 브라우저 저장소에만 두고 주소창에서는 바로 지운다
-// (주소의 # 뒤는 웹 서버로 가지 않지만, 방문 기록이나 주소 공유로 새기 쉽다). 저장소에도 서버에도 키는 없다.
+// 에나: AI 승객. 주소에 #ena를 붙여 혼자 타면 맞은편에 앉아 이야기한다.
+// 이 브라우저가 Gemini API를 바로 부른다. 키는 처음 한 번 입력 창으로 받아 그 브라우저 저장소에만 둔다.
+// 주소로 키를 받지 않는 까닭: 주소창에서 바로 지워도 처음 들어온 주소는 방문 기록과 자동 완성에 남는다.
+// #gemini가 붙어 있으면 (값이 무엇이든) 저장된 키를 지운다: 예전에 주소로 넣었던 키를 버리는 길이자, 공용 PC에서 지우는 스위치다.
 import { clean } from './filter';
 
 export const ENA_NAME = '에나';
@@ -25,25 +26,33 @@ function stored(): string {
   try { return localStorage.getItem(KEY) ?? ''; } catch { return ''; }
 }
 
+/** 이 브라우저에 저장한 키를 지운다 (키가 틀렸을 때, #gemini로 지우라고 했을 때). */
+export function forgetKey() {
+  try { localStorage.removeItem(KEY); } catch { /* 저장소를 못 쓰는 브라우저 */ }
+}
+
 /**
- * 에나를 태울 키. 주소의 #gemini=키는 이 브라우저에 저장하고 주소창에서 지운다 (#gemini=off처럼 키가 아니면 저장된 키를 지운다).
- * 키를 받았거나, #ena가 붙어 있고 저장된 키가 있으면 그 키. 아니면 undefined.
+ * 에나를 태울 키. #ena가 붙어 있으면 저장된 키를, 없으면 한 번 물어서 저장한 키를 쓴다. 아니면 undefined (혼자 탄다).
+ * #gemini가 붙어 있으면 저장된 키를 지우고 주소에서 뗀다 (키를 담고 있었다면 그 값은 버린다).
  */
 export function enaKey(): string | undefined {
   const params = new URLSearchParams(location.hash.slice(1));
-  const given = params.get('gemini');
-  if (given !== null) {
-    try {
-      if (VALID.test(given)) localStorage.setItem(KEY, given);
-      else localStorage.removeItem(KEY);
-    } catch { /* 저장소를 못 쓰는 브라우저: 이번 탑승에만 쓴다 */ }
+  if (params.has('gemini')) {
+    forgetKey();
     params.delete('gemini');
-    params.set('ena', '');
-    history.replaceState(null, '', `${location.pathname}${location.search}#${params.toString().replace(/=(?=&|$)/g, '')}`);
-    if (VALID.test(given)) return given;
+    history.replaceState(null, '', `${location.pathname}${location.search}${params.size ? `#${params.toString().replace(/=(?=&|$)/g, '')}` : ''}`);
     return;
   }
-  return params.has('ena') ? stored() || undefined : undefined;
+  if (!params.has('ena')) return;
+  return stored() || asked();
+}
+
+/** 저장된 키가 없으면 한 번 묻는다. 취소하거나 키 모양이 아니면 undefined (그때는 혼자 탄다). */
+function asked(): string | undefined {
+  const key = globalThis.prompt('에나와 이야기하려면 Google AI Studio의 Gemini API 키를 붙여 넣어 주세요.\n키는 이 브라우저에만 저장되고, 에나에게 한 말은 Google Gemini로 보내져요.\n공용 PC에서는 넣지 마세요.')?.trim() ?? '';
+  if (!VALID.test(key)) return;
+  try { localStorage.setItem(KEY, key); } catch { /* 저장소를 못 쓰는 브라우저: 이번 탑승에만 쓴다 */ }
+  return key;
 }
 
 /** 보낼 글: 지금 창밖과 최근 대화. */
@@ -78,13 +87,22 @@ export function createEna(key: string, scene: () => string, on: { reply(text: st
           generation_config: { max_output_tokens: 300, thinking_level: 'minimal' },
         }),
       });
-      const text = res.ok ? clean(reply(await res.json().catch(() => null)), TEXT) : '';
+      const body = await res.text().catch(() => '');
+      if (!res.ok) {
+        console.warn('[ena]', res.status, body.slice(0, 300));
+        // 키가 틀리면 400과 함께 'API key not valid'(API_KEY_INVALID)가 온다. 요청 모양이 틀려도 400이라 글로 가른다
+        on.error(res.status === 429 ? 'busy' : /API_KEY_INVALID|API key not valid|API key expired/i.test(body) || res.status === 401 || res.status === 403 ? 'key' : 'off');
+        return;
+      }
+      let data: unknown = null;
+      try { data = JSON.parse(body); } catch { /* 아래에서 빈 답으로 다룬다 */ }
+      const text = clean(reply(data), TEXT);
       if (text) {
         lines.push({ who: ENA_NAME, text });
         on.reply(text);
       } else {
-        if (!res.ok) console.warn('[ena]', res.status, (await res.text().catch(() => '')).slice(0, 300));
-        on.error(res.status === 429 ? 'busy' : [400, 401, 403].includes(res.status) ? 'key' : 'off');
+        console.warn('[ena] 답에서 말을 찾지 못했다. 맨 위 칸:', data && typeof data === 'object' ? Object.keys(data) : typeof data, body.slice(0, 300));
+        on.error('off');
       }
     } catch (error) {
       console.warn('[ena]', error); // 브라우저에서 바로 부르는 것을 막으면 여기로 온다 (CORS)

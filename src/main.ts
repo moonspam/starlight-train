@@ -5,7 +5,7 @@ import { createFpsGovernor, createSound, createWorld, detectQuality } from './sy
 import { getLocationLabel } from './systems/world';
 import { createHud, stationNames } from './ui';
 import { weatherText } from './ui/weather';
-import { createEna, ENA_NAME, enaKey } from './net/ena';
+import { createEna, ENA_NAME, enaKey, forgetKey } from './net/ena';
 import { clean, CHAT_MAX } from './net/filter';
 import { FACING } from './net/riders';
 import type { CameraMode, Quality, Rider, WorldState } from './types';
@@ -40,7 +40,7 @@ async function go(next: CameraMode) {
     busy = false;
   }
 }
-// 에나의 키: 주소의 #gemini=키를 이 브라우저에 옮겨 두고 주소창에서 지운다. 승차권 안내보다 먼저 (net/ena.ts)
+// 에나의 키: #ena면 저장된 키를 쓰거나 한 번 묻는다. 승차권 안내보다 먼저 (net/ena.ts)
 const enaCode = enaKey();
 // HUD(로딩 화면)를 가장 먼저 띄운다. 렌더러 초기화·에셋 로딩 동안 승차권과 진행률이 보여야 한다.
 const hud = createHud({
@@ -349,7 +349,10 @@ if (invited) void ride(invited);
 if (enaCode && !invited) { // 친구 객실에서는 아직 타지 않는다
   ena = createEna(enaCode, outside, {
     reply: (text) => hud.addChat(ENA_NAME, text, false),
-    error: (kind) => hud.note({ busy: '에나가 오늘 이야기를 많이 해서 쉬고 있어요. 조금 뒤에 다시 말 걸어 주세요.', key: 'Gemini 키가 맞지 않아요. 주소에 #gemini=키 를 붙여 다시 넣어 주세요.', off: '에나에게 말이 닿지 않았어요.' }[kind], 8000),
+    error: (kind) => {
+      if (kind === 'key') forgetKey();
+      hud.note({ busy: '에나가 오늘 이야기를 많이 해서 쉬고 있어요. 조금 뒤에 다시 말 걸어 주세요.', key: 'Gemini 키가 맞지 않아서 지웠어요. 새로 고치면 다시 물어볼게요.', off: '에나에게 말이 닿지 않았어요.' }[kind], 8000);
+    },
   });
   alone();
 }
