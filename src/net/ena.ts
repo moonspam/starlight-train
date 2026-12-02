@@ -71,7 +71,8 @@ export function createEna(key: string, scene: () => string, on: { reply(text: st
     try {
       const res = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
         method: 'POST',
-        headers: { 'content-type': 'application/json', 'x-goog-api-key': key, 'Api-Revision': '2026-05-20' },
+        // 문서 예제의 Api-Revision 헤더는 붙이지 않는다: 브라우저에서 부르면 그 헤더 때문에 CORS가 막힌다 (2026-12 확인)
+        headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
         body: JSON.stringify({
           model: MODEL, system_instruction: PERSONA, input: prompt(scene(), lines.slice(-LINES)), store: false,
           generation_config: { max_output_tokens: 300, thinking_level: 'minimal' },
