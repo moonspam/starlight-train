@@ -8,10 +8,10 @@ import { icon } from './icon';
 import { NAME_MAX } from '../net/riders';
 import { letters } from '../net/filter';
 import { firstName, suggest } from './names';
-import { createRoomUi, ROOM_NOTICE } from './room';
+import { createRoomUi, ENA_NOTICE, ROOM_NOTICE } from './room';
 import './hud.css';
 
-const stationNames: Record<StationId, string> = {
+export const stationNames: Record<StationId, string> = {
   wheat: '밀밭역',
   mirrorLake: '거울호수역',
   frostForest: '서리숲역',
@@ -30,8 +30,8 @@ function remembered(key: string): string | null {
   }
 }
 
-/** invited: 초대 주소로 들어왔는가 (승차권에 객실 안내를 보인다). */
-export function createHud(handlers: HudHandlers, invited: boolean): Hud {
+/** invited: 초대 주소로 들어왔는가, ena: 에나가 타는 비밀 주소인가 (승차권에 안내를 보인다). */
+export function createHud(handlers: HudHandlers, invited: boolean, ena = false): Hud {
   void loadFont();
   const root = document.createElement('div');
   root.className = 'train-hud';
@@ -73,9 +73,10 @@ export function createHud(handlers: HudHandlers, invited: boolean): Hud {
       </div>
       <footer class="train-credit">
         ${invited ? `<p>${ROOM_NOTICE}</p>` : ''}
+        ${ena ? `<p>${ENA_NOTICE}</p>` : ''}
         <details>
           <summary>고양이 모델 · DreamNoms · CC BY 4.0</summary>
-          <p>Somali Cat Animated ver 1.2 © DreamNoms (수정함)<br>털을 턱시도로 다시 칠하고, 눈 색을 바꾸고, 초록 모자와 별 배지, 뛰기와 도장 찍기, 앞발 핥기 동작을 더했어요. 앉을 때의 꼬리를 고치고 바닥 판과 눈의 유리막을 뺐어요.<br>
+          <p>Somali Cat Animated ver 1.2 © DreamNoms (수정함)<br>털 무늬 대신 별빛으로 칠하고, 눈을 그리지 않고, 꼬리를 짧은 방울 꼬리로 바꿨어요. 초록 모자와 별 배지, 뛰기와 도장 찍기, 앞발 핥기 동작을 더하고 바닥 판을 뺐어요.<br>
             <a href="https://sketchfab.com/3d-models/somali-cat-animated-ver-12-e185c3fd92b64c32b4515a32b29252fc" target="_blank" rel="noopener noreferrer">원본</a> ·
             <a href="https://sketchfab.com/DreamNoms" target="_blank" rel="noopener noreferrer">만든이</a> ·
             <a href="https://creativecommons.org/licenses/by/4.0/deed.ko" target="_blank" rel="noopener noreferrer">CC BY 4.0</a> ·

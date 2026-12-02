@@ -6,7 +6,7 @@ export const SEATS = 8;
 export const NAME_MAX = 10;
 export const LOOKS = 2; // 실루엣 모습 수 (Rider.look)
 // 탁자 건너 마주 보는 자리 (0↔2, 1↔3, 4↔6, 5↔7), 그리고 빈 객실을 채우는 순서 (창가부터, 마주 보게)
-const FACING = [2, 3, 0, 1, 6, 7, 4, 5];
+export const FACING = [2, 3, 0, 1, 6, 7, 4, 5];
 const ORDER = [0, 2, 1, 3, 4, 6, 5, 7];
 
 const WEATHERS: Weather[] = ['clear', 'cloudy', 'rain', 'snow', 'fog', 'storm'];

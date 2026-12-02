@@ -11,7 +11,7 @@
 // main.ts가 아래 셋을 잇는다.
 // - src/scene/index.ts:   createCabin(), createStation(id), createPost(renderer, scene, camera) → { render(), setQuality(q) }
 // - src/systems/index.ts: createWorld(), detectQuality(backend), createSound(), createFpsGovernor(initial)
-// - src/ui/index.ts:      createHud(handlers, invited)
+// - src/ui/index.ts:      createHud(handlers, invited, ena)
 
 import type { Object3D, PerspectiveCamera } from 'three/webgpu';
 

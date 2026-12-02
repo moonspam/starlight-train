@@ -3,7 +3,11 @@ import * as THREE from 'three/webgpu';
 import { createCabin, createPost, createStation, createStationSwap } from './scene';
 import { createFpsGovernor, createSound, createWorld, detectQuality } from './systems';
 import { getLocationLabel } from './systems/world';
-import { createHud } from './ui';
+import { createHud, stationNames } from './ui';
+import { weatherText } from './ui/weather';
+import { createEna, ENA_NAME, enaKey } from './net/ena';
+import { clean, CHAT_MAX } from './net/filter';
+import { FACING } from './net/riders';
 import type { CameraMode, Quality, Rider, WorldState } from './types';
 import type { SwapNotice } from './net/swap';
 
@@ -58,10 +62,17 @@ const hud = createHud({
     history.replaceState(null, '', `${location.pathname}${location.search}`); // 옛 객실 번호를 지워야 invite가 새 번호를 만든다
     invite();
   },
-  onSay: (text) => room?.say(text),
+  onSay(text) {
+    if (room) return room.say(text);
+    const line = clean(text, CHAT_MAX);
+    if (!ena || !line) return;
+    hud.addChat(who.name, line, true);
+    ena.say(who.name, line);
+  },
   onSwap: (yes) => room?.answer(yes),
   onSeat(next) {
     if (room) return taken.has(next) ? room.ask(next) : room.sit(next); // 자리가 바뀌면 showRiders가 불린다
+    if (next === enaSeat) enaSeat = seat; // 에나와는 묻지 않고 바로 바꾼다
     seat = next;
     hud.setSeats(seat, {});
     alone();
@@ -81,7 +92,7 @@ const hud = createHud({
       busy = false;
     }
   },
-}, Boolean(roomCode()));
+}, Boolean(roomCode()), Boolean(enaKey(location.hash)));
 
 /** 친구 초대: 객실을 만들고(이미 있으면 그 객실) 초대 주소를 복사·공유한 뒤 탄다. */
 function invite() {
@@ -124,11 +135,25 @@ const taken = new Set<number>(); // 친구가 앉은 자리
 let asked: string | undefined; // 자리를 바꾸자고 청해 답을 기다리는 친구
 let seen: { list: Rider[]; self: string } | undefined; // 지난번 목록 (답을 기다리는 표시가 바뀌면 다시 그린다)
 let aboard = new Set<string>(); // 지난번 목록에 있던 사람 (새로 탄 사람을 가려 알린다)
-/** 혼자다: 밖에서 볼 때 내 자리에 앉아 있을 내 모습만 정한다. */
+/** 혼자다: 밖에서 볼 때 내 자리에 앉아 있을 내 모습만 정한다. 에나가 탔으면 맞은편에 앉히고 대화창을 연다. */
 function alone() {
   const looks: number[] = [];
   looks[seat] = who.look;
-  cabin.setFriends([], looks);
+  if (!ena) return cabin.setFriends([], looks);
+  enaSeat ??= FACING[seat];
+  looks[enaSeat] = 0;
+  cabin.setFriends([enaSeat], looks);
+  hud.setRiders([{ id: 'me', ...who, seat, since: 0 }, { id: 'ena', name: ENA_NAME, look: 0, seat: enaSeat, since: 0 }], 'me');
+  hud.setSeats(seat, { [enaSeat]: { name: ENA_NAME } });
+}
+// AI 승객 에나 (비밀 주소로 혼자 탔을 때만, net/ena.ts)
+let ena: ReturnType<typeof createEna> | undefined;
+let enaSeat: number | undefined;
+/** 에나에게 알려 주는 지금 창밖. */
+function outside() {
+  const state = world.snapshot(new Date());
+  const time = `${String(state.now.getHours()).padStart(2, '0')}:${String(state.now.getMinutes()).padStart(2, '0')}`;
+  return `${stationNames[state.station]} 근처, ${time}, ${weatherText[state.weather][1]}, ${state.sun.altitude < 0 ? '밤' : '낮'}`;
 }
 /** 함께 탄 사람이 바뀌었다: 이름 목록, 좌석표, 실루엣, 내 자리를 맞춘다. */
 function showRiders(list: Rider[], self: string) {
@@ -319,7 +344,16 @@ alone();
 const invited = roomCode();
 agreed = Boolean(invited);
 if (invited) void ride(invited);
+const enaCode = invited ? undefined : enaKey(location.hash); // 친구 객실에서는 아직 타지 않는다
+if (enaCode) {
+  ena = createEna(enaCode, outside, {
+    reply: (text) => hud.addChat(ENA_NAME, text, false),
+    error: (kind) => hud.note(kind === 'busy' ? '에나가 오늘 이야기를 많이 해서 쉬고 있어요. 조금 뒤에 다시 말 걸어 주세요.' : '에나에게 말이 닿지 않았어요.', 8000),
+  });
+  alone();
+}
 await go('seat'); // 탑승: 멀리서 창으로 날아 들어와 앉는다
+ena?.greet();
 // 개발용: ?riders=2,5 → 그 자리에 가짜 친구를 앉혀 본다 (친구 없이 실루엣·인원수·대화창을 볼 때). &bald=5 → 그 자리는 남자
 const listed = (key: string) => (preview.get(key) ?? '').split(',').filter(Boolean).map(Number).filter(Number.isInteger);
 if (preview.has('riders')) {
