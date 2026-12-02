@@ -24,13 +24,15 @@ test('asks for the key once when #ena has none saved, and never takes it from th
   expect(asked).toHaveBeenCalledTimes(2);
   url.hash = '';
   expect(enaKey()).toBeUndefined(); // #ena를 붙이지 않으면 타지 않는다
-  // #gemini는 값이 키여도 받지 않고, 저장된 키를 지우고 주소에서 뗀다 (예전 방식을 버리는 길, 공용 PC에서 지우는 스위치)
+  // 예전 방식의 #gemini=키는 받지 않고, 저장된 키를 지우고 주소에서 뗀다
   url.hash = `#room=abc&gemini=${key}`;
   expect(enaKey()).toBeUndefined();
   expect(store.size).toBe(0);
   expect(url.hash).toBe('#room=abc');
-  url.hash = '#gemini=off';
+  store.set('starlight-gemini', key);
+  url.hash = '#ena=bye'; // 공용 PC에서 나올 때
   expect(enaKey()).toBeUndefined();
+  expect(store.size).toBe(0);
   expect(url.hash).toBe('');
 });
 

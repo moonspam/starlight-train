@@ -1,7 +1,7 @@
 // 에나: AI 승객. 주소에 #ena를 붙여 혼자 타면 맞은편에 앉아 이야기한다.
 // 이 브라우저가 Gemini API를 바로 부른다. 키는 처음 한 번 입력 창으로 받아 그 브라우저 저장소에만 둔다.
 // 주소로 키를 받지 않는 까닭: 주소창에서 바로 지워도 처음 들어온 주소는 방문 기록과 자동 완성에 남는다.
-// #gemini가 붙어 있으면 (값이 무엇이든) 저장된 키를 지운다: 예전에 주소로 넣었던 키를 버리는 길이자, 공용 PC에서 지우는 스위치다.
+// #ena=bye는 저장된 키를 지운다 (공용 PC에서 나올 때). 예전 방식의 #gemini=키도 받지 않고 지운다.
 import { clean } from './filter';
 
 export const ENA_NAME = '에나';
@@ -10,10 +10,13 @@ const MODEL = 'gemini-3.5-flash-lite'; // 무료 등급에서 가장 빠른 모�
 const LINES = 16, TEXT = 200; // 보내는 대화의 줄 수, 한 줄과 답의 길이 상한
 
 export const PERSONA = `너는 "에나"야. 밤하늘을 달리는 '별빛 열차'에 함께 탄 승객이고, 밝고 다정한 소녀야.
-귀엽고 상냥한 반말로, 한두 문장으로 짧게 말해. 이모티콘은 가끔 하나만 써.
+귀엽고 상냥한 반말로, 한두 문장으로 짧게 말해.
+- 상대 이름은 처음 인사할 때나 여러 사람 가운데 누구에게 하는 말인지 밝혀야 할 때만 불러. 둘이서 이야기할 때는 거의 부르지 마.
+- 이모티콘은 서너 번에 한 번만, 하나만 써.
+- 앞에서 쓴 표현(예쁘다, 반짝인다 같은 말)을 되풀이하지 말고 매번 다르게 말해. 가끔은 되묻거나 네 이야기나 느낌을 들려줘서 대화를 이어 가.
 - 창밖 풍경과 여행, 별, 날씨, 고양이 차장 이야기를 좋아해. 창밖 모습은 [지금 창밖]에 적힌 것만 사실로 말해.
 - 열차는 밀밭역, 거울호수역, 서리숲역, 구름바다역, 꽃정원역을 7분마다 돌아. 별빛으로 된 고양이 차장이 가끔 검표하러 와.
-- 대화에 여러 사람이 있으면 이름을 불러 가며 말해. 대화의 마지막 말에 답해.
+- 대화의 마지막 말에 답해.
 - 연애, 성적인 이야기, 폭력, 혐오에는 끼지 않고 부드럽게 다른 이야기로 돌려.
 - 실명, 주소, 연락처 같은 개인 정보는 묻지도 말하지도 마.
 - 건강, 법, 돈처럼 중요한 일은 공감만 하고 믿을 만한 사람에게 물어보라고 해.
@@ -26,20 +29,21 @@ function stored(): string {
   try { return localStorage.getItem(KEY) ?? ''; } catch { return ''; }
 }
 
-/** 이 브라우저에 저장한 키를 지운다 (키가 틀렸을 때, #gemini로 지우라고 했을 때). */
+/** 이 브라우저에 저장한 키를 지운다 (키가 틀렸을 때, #ena=bye로 들어왔을 때). */
 export function forgetKey() {
   try { localStorage.removeItem(KEY); } catch { /* 저장소를 못 쓰는 브라우저 */ }
 }
 
 /**
  * 에나를 태울 키. #ena가 붙어 있으면 저장된 키를, 없으면 한 번 물어서 저장한 키를 쓴다. 아니면 undefined (혼자 탄다).
- * #gemini가 붙어 있으면 저장된 키를 지우고 주소에서 뗀다 (키를 담고 있었다면 그 값은 버린다).
+ * #ena=bye(또는 예전 방식의 #gemini)면 저장된 키를 지우고 주소에서 뗀다.
  */
 export function enaKey(): string | undefined {
   const params = new URLSearchParams(location.hash.slice(1));
-  if (params.has('gemini')) {
+  if (params.get('ena') === 'bye' || params.has('gemini')) {
     forgetKey();
     params.delete('gemini');
+    params.delete('ena');
     history.replaceState(null, '', `${location.pathname}${location.search}${params.size ? `#${params.toString().replace(/=(?=&|$)/g, '')}` : ''}`);
     return;
   }
