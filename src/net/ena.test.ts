@@ -91,3 +91,21 @@ test('waits a moment before answering, longer for longer answers', async () => {
   expect(said).toEqual(['안녕!']);
   vi.useRealTimers();
 });
+
+test('remembers passenger words across rides and forgets only an unambiguous target', async () => {
+  page('#ena');
+  const {memoryCommand: command, memories} = await import('./enaMemory');
+  expect(command('저장하지 마', '')).toBeUndefined();
+  expect(command('“기억해 줘”라고 말했어', '')).toBeUndefined();
+  expect(command('내 이름 기억해?', '')).toBeUndefined();
+  expect(command('이건 안 기억해', '')).toBeUndefined();
+  command('나 지도책 좋아해. 다음에도 기억해 줘', '');
+  command('이거 잊지 마', '지도책을 샀어');
+  expect(memories()).toEqual(['나 지도책 좋아해','지도책을 샀어']);
+  command('지도책 얘기 지워줘', '');
+  expect(memories()).toHaveLength(2);
+  command('2번 지워줘', '');
+  expect(command('뭘 기억하고 있어?', '')?.reply).toContain('지도책 좋아해');
+  command('그건 잊어줘', '');
+  expect(memories()).toEqual([]);
+});
