@@ -39,6 +39,8 @@ export function createHud(handlers: HudHandlers, invited: boolean, ena = false):
   root.innerHTML = `
     <section class="train-loading" aria-label="승차권">
       <button type="button" class="train-guide-open">${icon('M5 4.5h11a3 3 0 0 1 3 3V20H8a3 3 0 0 1-3-3zM5 17a3 3 0 0 1 3-3h11M9 8.5h6M9 11h4')}설명서</button>
+      ${invited ? `<p class="train-notice">${ROOM_NOTICE}</p>` : ''}
+      ${ena ? `<p class="train-notice">${ENA_NOTICE}</p>` : ''}
       <div class="train-ticket">
         <div class="train-ticket-face">
           <p class="train-ticket-kind">승차권</p>
@@ -74,8 +76,6 @@ export function createHud(handlers: HudHandlers, invited: boolean, ena = false):
         </form>
       </div>
       <footer class="train-credit">
-        ${invited ? `<p>${ROOM_NOTICE}</p>` : ''}
-        ${ena ? `<p>${ENA_NOTICE}</p>` : ''}
         <div class="train-credit-row">
         <details>
           <summary>고양이 모델 · DreamNoms · CC BY 4.0</summary>

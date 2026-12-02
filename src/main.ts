@@ -295,7 +295,7 @@ async function capture(): Promise<Blob> {
 }
 
 // 첫 화면: 승차권 뒤에서, 멀리서 본 열차가 풍경 속을 달린다
-cabin.intro(() => document.querySelector('.train-ticket')?.getBoundingClientRect().top ?? innerHeight);
+cabin.intro(() => document.querySelector('.train-notice, .train-ticket')?.getBoundingClientRect().top ?? innerHeight); // 승차권 위의 안내까지 피한다
 mode = 'exterior';
 const clock = new THREE.Timer();
 // 탭이 숨겨졌다 돌아온 직후 첫 프레임 간격은 성능과 무관하니 조절기에 넣지 않는다

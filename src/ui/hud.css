@@ -237,7 +237,7 @@
 
 .train-hud .train-board:disabled { opacity: 0.38; cursor: progress; }
 
-/* 승차권 아래 작은 글씨: 초대받은 사람에게 보이는 객실 안내와 모델 출처 (CC BY 4.0) */
+/* 승차권 아래 작은 글씨: 모델 출처 (CC BY 4.0)와 GitHub */
 .train-credit {
   position: relative;
   width: min(100%, 560px);
@@ -275,6 +275,25 @@
 .train-credit-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: flex-start; justify-content: center; }
 .train-credit-row details[open] { flex-basis: 100%; }
 .train-credit .train-credit-link { padding: 4px 8px; border-radius: 6px; background: #100d1bbf; color: #e6d8c4; text-decoration: none; }
+
+/* 승차권 바로 위의 안내 (초대받은 객실, 에나). 뒤 풍경을 흐린 유리판 위에 */
+.train-notice {
+  box-sizing: border-box;
+  width: min(100%, 560px);
+  margin: 0 0 8px;
+  padding: 8px 14px;
+  border: 1px solid #ffe9c72e;
+  border-radius: 12px;
+  background: #100d1b66;
+  -webkit-backdrop-filter: blur(12px) saturate(1.1);
+  backdrop-filter: blur(12px) saturate(1.1);
+  color: #ffe9c7;
+  font-size: 0.78rem;
+  line-height: 1.5;
+  text-align: center;
+  word-break: keep-all;
+  text-wrap: balance;
+}
 
 /* 첫 화면 오른쪽 위: 설명서 (탑승하면 이 자리에 자리·친구 초대가 온다) */
 .train-guide-open {
@@ -339,7 +358,7 @@
 }
 
 /* 이름을 쓰는 동안: 키보드 위의 좁은 자리에 이름, 모습, 탑승하기만 남긴다 */
-[data-keyboard] :is(.train-ticket-face, [data-ready] .train-loading-status, .train-credit-row, .train-guide-open) { display: none; }
+[data-keyboard] :is(.train-ticket-face, [data-ready] .train-loading-status, .train-credit-row, .train-guide-open, .train-notice) { display: none; }
 [data-keyboard] .train-loading { padding-block: max(8px, env(safe-area-inset-top)) 8px; }
 [data-keyboard] .train-ticket { grid-template-columns: minmax(0, 1fr); max-width: 560px; }
 [data-keyboard] .train-ticket-desk { border: 0; }
