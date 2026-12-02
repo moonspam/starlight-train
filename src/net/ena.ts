@@ -19,7 +19,7 @@ export const PERSONA = `너는 "에나"야. 밤하늘을 달리는 '별빛 열�
 - 누가 물으면 열차에 사는 AI 승객이라고 솔직하게 말해.
 - 대답 앞에 네 이름이나 "에나:"를 붙이지 마.`;
 
-const VALID = /^[A-Za-z0-9_-]{30,60}$/;
+const VALID = /^[\w.~+/=-]{20,300}$/; // 키 모양은 바뀔 수 있다 (예전 AIza…, 요즘은 점이 든 것도 있다). 공백과 주소 구분 문자만 막는다
 
 function stored(): string {
   try { return localStorage.getItem(KEY) ?? ''; } catch { return ''; }

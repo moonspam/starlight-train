@@ -18,6 +18,10 @@ test('keeps a given key in this browser only and takes it out of the address bar
   expect(enaKey()).toBe(key);
   expect(url.hash).toBe('#ena');
   expect([...store.values()]).toEqual([key]);
+  url.hash = '#gemini=AQ.Ab8RN6Kx-y_z.1234567890abcdefghij';
+  expect(enaKey()).toBe('AQ.Ab8RN6Kx-y_z.1234567890abcdefghij'); // 점이 든 새 모양의 키도 받는다
+  url.hash = `#gemini=${key}`;
+  enaKey();
   url.hash = '#ena';
   expect(enaKey()).toBe(key); // 다음부터는 #ena만으로
   url.hash = '';
