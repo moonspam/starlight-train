@@ -104,6 +104,10 @@ test('remembers passenger words across rides and forgets only an unambiguous tar
   expect(memories('노을')).toEqual(['나 지도책 좋아해','지도책을 샀어']);
   expect(command('노을', '무엇을 기억하고있어?', '')?.reply).toContain('지도책 좋아해');
   expect(command('윤슬', '무엇을 기억하고있어?', '')?.reply).toContain('아직 저장한 기억이 없어');
+  for (const query of ['기억 리스트 보여줘', '내 기억 리스트를 좀 보여줄래?', '기억리스트']) {
+    expect(command('노을', query, '')?.reply).toBe('1. 나 지도책 좋아해\n2. 지도책을 샀어');
+    expect(command('윤슬', query, '')?.reply).toBe('아직 저장한 기억이 없어.');
+  }
   expect(memories('윤슬')).toEqual([]);
   command('윤슬', '기억 전부 지워줘', '');
   command('노을', '지도책 얘기 지워줘', '');
