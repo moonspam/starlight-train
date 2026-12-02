@@ -1,0 +1,129 @@
+// WorldState → 환경 uniform. 시간대별 에셋 없이 해 고도 하나로 낮·노을·밤을 잇는다.
+import * as THREE from 'three/webgpu';
+import type { Quality, WorldState } from '../types';
+import { U } from '../shaders/env';
+
+/** 한 주기(progress 0→1, 7분) 동안 달리는 거리. 정자는 한 주기에 한 번 지나간다. */
+export const LOOP = 2400;
+
+/**
+ * 방위 → three 방향. 열차 맨 뒤 큰 창(-z)이 남쪽을 보게 둔다(해·달이 창에 잘 걸리도록).
+ * 북 = +z, 동 = -x (북을 보고 섰을 때 오른쪽).
+ */
+function dirFrom(altitude: number, azimuth: number, out = new THREE.Vector3()) {
+  const c = Math.cos(altitude);
+  return out.set(-Math.sin(azimuth) * c, Math.sin(altitude), Math.cos(azimuth) * c);
+}
+
+// 개발용 덮어쓰기: ?quality=low|medium|high, ?sun=<고도 도>, ?sunaz=<방위 도> (시간대 확인용)
+const q = new URLSearchParams(location.search);
+const QUALITIES: Quality[] = ['low', 'medium', 'high'];
+const qParam = q.get('quality') as Quality | null;
+const forcedQuality = qParam && QUALITIES.includes(qParam) ? qParam : null;
+const sunDeg = Number(q.get('sun'));
+const forcedSun = q.has('sun') && Number.isFinite(sunDeg) ? THREE.MathUtils.degToRad(THREE.MathUtils.clamp(sunDeg, -90, 90)) : null;
+const azDeg = Number(q.get('sunaz'));
+const forcedAz = q.has('sunaz') && Number.isFinite(azDeg) ? THREE.MathUtils.degToRad(azDeg) : null; // 개발용: 해 방위 (도)
+
+/** 렌더 카메라 (cabin이 만들고 station이 수면 반사 설정에 쓴다) */
+export const shared = { camera: null as THREE.Camera | null };
+export const cameraEffects = { cloud: 0, outside: false, fade: 0 };
+
+export const quality = { value: 'high' as Quality };
+export function setQuality(qv: Quality) {
+  quality.value = forcedQuality ?? qv;
+}
+
+/** JS 쪽에서도 쓰는 값 (블룸·카메라 등) */
+export const env = { day: 0, dusk: 0, temperature: 8, time: 0, wind: 3 };
+
+const C = (h: number) => new THREE.Color(h);
+const NIGHT_Z = C(0x0a1a52), NIGHT_H = C(0x2a56a8);   // 02의 짙고 선명한 남색 밤하늘
+const DAY_Z = C(0x1a58d0), DAY_H = C(0x86c2f2);       // 01의 진한 파랑 낮
+const DUSK_Z = C(0x4a3f8f), DUSK_H = C(0xf2955a);     // 노을
+const GREY_Z = C(0x2c3848), GREY_H = C(0x56657a);     // 비구름 (낮에도 하얗게 날지 않게 짙은 푸른 회색)
+const tmp = new THREE.Color();
+const WHITE = new THREE.Color(0.95, 0.92, 0.85);
+const FOG_NIGHT = C(0x1c2740), FOG_DAY = C(0xb9c6d0); // 안개 날씨: 파란 하늘 대신 희뿌연 잿빛 (밤엔 어두운 남회색)
+const haze = new THREE.Color();
+let flicker = 0;
+
+/** 날씨가 바뀌면 서서히 따라가는 값. 하나가 0에서 1까지 가는 데 SLOW초, 탑승 직후 처음 받은 날씨는 QUICK초 */
+const SLOW = 45, QUICK = 6;
+const eased = { rain: 0, cloud: 0, fog: 0, veil: 0, wind: 0, breath: 0 };
+let seen: WorldState['weather'] | undefined; // 지난 프레임의 날씨
+let changes = 0;
+let quick = 0; // 빠르게 따라가는 남은 시간 (초)
+function ease(target: typeof eased, weather: WorldState['weather'], dt: number) {
+  if (seen === undefined) Object.assign(eased, target); // 첫 프레임은 바로 그 날씨
+  else if (seen !== weather && changes++ === 0) quick = QUICK;
+  seen = weather;
+  const step = dt / (quick > 0 ? QUICK : SLOW);
+  quick = Math.max(0, quick - dt);
+  for (const key of Object.keys(eased) as (keyof typeof eased)[]) {
+    const reach = key === 'wind' ? step * 12 : step; // 바람은 m/s라 12m/s를 한 번에 가는 폭으로 본다
+    eased[key] += THREE.MathUtils.clamp(target[key] - eased[key], -reach, reach);
+  }
+}
+
+export function updateEnv(s: WorldState, dt: number) {
+  env.time += dt;
+  const alt = forcedSun ?? s.sun.altitude;
+  const day = THREE.MathUtils.smoothstep(alt, -0.12, 0.2);
+  const dusk = Math.max(0, 1 - Math.abs(alt - 0.02) / 0.16) * (1 - day * 0.5);
+  dirFrom(alt, forcedAz ?? s.sun.azimuth, U.sunDir.value);
+  dirFrom(s.moon.altitude, s.moon.azimuth, U.moonDir.value);
+  U.moonPhase.value = s.moon.phase;
+  U.moonIllum.value = s.moon.illumination;
+
+  // 날씨마다 하늘·빛·비·안개의 세기를 따로 서서히 바꾼다
+  const k = THREE.MathUtils.clamp(s.intensity, 0, 1);
+  const rainy = s.weather === 'rain' || s.weather === 'storm' || s.weather === 'snow';
+  const rainTarget = rainy ? 0.35 + 0.65 * k : 0;
+  const cloudTarget = rainy ? 0.75 + 0.25 * k : s.weather === 'cloudy' ? 0.3 + 0.5 * k : s.weather === 'fog' ? 0.25 : 0.22 + 0.16 * day; // 맑은 낮엔 큰 뭉게구름
+  ease({
+    rain: rainTarget,
+    cloud: cloudTarget,
+    fog: s.weather === 'fog' ? 0.3 + 0.5 * k : rainy ? 0.2 * k : 0,
+    veil: Number(s.weather === 'fog'),
+    wind: s.windSpeed,
+    breath: THREE.MathUtils.clamp((18 - s.temperature) / 22, 0.25, 1),
+  }, s.weather, dt);
+  const { rain, cloud, fog, veil } = eased;
+
+  const z = U.zenith.value, h = U.horizon.value;
+  z.copy(NIGHT_Z).lerp(DAY_Z, day).lerp(DUSK_Z, dusk * 0.7).lerp(GREY_Z, rain * (0.4 + 0.5 * day));
+  h.copy(NIGHT_H).lerp(DAY_H, day).lerp(DUSK_H, dusk).lerp(GREY_H, rain * (0.4 + 0.5 * day));
+  // 안개 날씨: 하늘과 먼 풍경이 같은 잿빛으로 잠긴다 (파란 하늘 아래 먼 산만 하늘색 벽이 되지 않게)
+  haze.copy(FOG_NIGHT).lerp(FOG_DAY, day).lerp(DUSK_H, dusk * 0.4);
+  h.lerp(haze, veil * 0.9);
+  z.lerp(haze, veil * 0.75);
+  // 창으로 들어오는 하늘빛: 밤엔 아주 약한 남색, 낮엔 밝은 하늘색
+  // 그림자 쪽은 차가운 하늘빛 (낮)
+  U.sky.value.copy(h).lerp(tmp.copy(z), 0.3).lerp(WHITE, 0.35 * day).multiplyScalar(0.08 + 0.92 * day * (1 - 0.45 * rain));
+
+  // 램프: 밤엔 주 조명, 낮엔 약하게. 뇌우는 가끔 깜빡인다.
+  let lamp = 1 - 0.9 * day; // 낮엔 거의 끈다
+  if (s.weather === 'storm') {
+    if (flicker <= 0 && Math.random() < dt * 0.35) flicker = 0.25 + Math.random() * 0.35;
+    if (flicker > 0) {
+      flicker -= dt;
+      lamp *= 0.35 + 0.65 * (Math.sin(env.time * 60) > 0 ? 1 : 0.2);
+    }
+  }
+  U.lamp.value = lamp;
+  U.day.value = day;
+  U.dusk.value = dusk;
+  U.cloud.value = cloud;
+  U.rain.value = rain;
+  U.fog.value = fog;
+  U.veil.value = veil;
+  U.wind.value = eased.wind;
+  U.drift.value += eased.wind * dt;
+  U.offset.value = s.progress * LOOP;
+  U.breath.value = eased.breath;
+  env.day = day;
+  env.dusk = dusk;
+  env.temperature = s.temperature;
+  env.wind = eased.wind;
+}

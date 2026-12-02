@@ -1,0 +1,884 @@
+.train-hud {
+  position: fixed;
+  top: var(--view-top, 0px); /* 휴대폰 키보드가 열린 동안 보이는 영역 (ui/viewport.ts) */
+  left: 0;
+  width: 100%;
+  height: var(--view-height, 100%);
+  z-index: 1;
+  pointer-events: none;
+  color: #ffe9c7;
+  font-family: "Pretendard Variable", Pretendard, system-ui, sans-serif; /* src/font.ts의 FONT와 같게 */
+}
+
+.train-hud [hidden] { display: none; }
+
+.train-hud svg {
+  flex: none;
+  width: 1.3em;
+  height: 1.3em;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.train-hud button, .train-download {
+  pointer-events: auto;
+  border: 1px solid #cda26b;
+  border-radius: 10px;
+  min-height: 44px;
+  padding: 8px 16px;
+  background: #2c2133;
+  color: #ffebcb;
+  font: inherit;
+  box-sizing: border-box;
+  cursor: pointer;
+}
+
+.train-hud :focus-visible { outline: 2px solid #ffda98; outline-offset: 3px; }
+
+.train-loading {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  align-content: safe end; /* 출처를 펼쳐 넘치면 위가 잘리지 않고 스크롤된다 */
+  justify-items: center; /* 승차권은 아래쪽, 그 위로 달리는 열차가 보인다 (scene/cabin.ts의 INTRO.rise) */
+  overflow-y: auto;
+  box-sizing: border-box;
+  padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right))
+    max(2vh, 10px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+  pointer-events: auto;
+}
+
+/* 준비하는 동안 뒤를 가리는 막. 장면이 그려지기 시작하면 걷힌다 (실패하면 그대로 남는다) */
+.train-loading::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(ellipse at 50% 44%, #362740, #100f20 74%);
+  transition: opacity 1.4s ease-out;
+}
+
+.train-loading[data-ready]::before { opacity: 0; }
+
+/* 티켓과 탑승 양식을 한 장의 종이로 이어 붙인다. */
+.train-ticket {
+  position: relative;
+  display: grid;
+  width: min(100%, 420px);
+  box-sizing: border-box;
+  color: #1c2940;
+  background: #f8ecd5;
+  border: 1px solid #c19c61;
+  border-radius: 16px;
+  box-shadow: 0 14px 42px #0c081ab3;
+}
+
+.train-ticket :focus-visible { outline-color: #1c2940; }
+
+.train-ticket-face {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-height: 104px;
+  box-sizing: border-box;
+  position: relative;
+  isolation: isolate; /* 아래 두 그림을 글자 뒤에 깐다 */
+  overflow: hidden; /* 그림 모서리를 둥글게 깎는다 */
+  padding: 12px 24% 12px 8%;
+  border-radius: 15px 15px 0 0;
+  background: #f5e6cb;
+  --frame: 24px;
+}
+
+/* 그림 두 장: 종이(ticket-paper.webp)는 네 귀퉁이 80px만 지키고 늘인다. 테두리 폭 --frame이 작으면 금선이 1px보다 가늘어져 흐려진다.
+   절취표(ticket-stub-cut.webp)는 제 금선을 잘라 낸 그림이라, 종이 테두리 안쪽 오른쪽에 둔다 (금선이 두 벌이면 높이가 어긋난다) */
+.train-ticket-face::before, .train-ticket-face::after {
+  content: '';
+  position: absolute;
+  z-index: -1;
+}
+.train-ticket-face::before { inset: 0; border: 0 solid; border-image: url('../../assets/textures/ui/ticket-paper.webp') 80 fill / var(--frame) stretch; }
+.train-ticket-face::after {
+  --in: calc(var(--frame) * 0.55); /* 종이의 안쪽 금선 바로 안 */
+  top: var(--in);
+  right: var(--in);
+  bottom: var(--in);
+  aspect-ratio: 342 / 395;
+  background: url('../../assets/textures/ui/ticket-stub-cut.webp') center / 100% 100%;
+}
+
+.train-ticket p { margin: 0; }
+.train-ticket-kind { color: #79501b; font-size: 0.72rem; font-weight: 700; letter-spacing: 0.2em; }
+.train-ticket h1 { margin: 0.12em 0; font-size: clamp(1.5rem, 5vw, 2.25rem); line-height: 1.12; }
+.train-ticket-to { font-size: 0.8rem; }
+.train-ticket-to b { margin-inline-start: 0.4em; font-size: 1.15em; }
+
+.train-ticket-desk, .train-ticket-ready { display: grid; gap: 10px; min-width: 0; }
+.train-ticket-desk {
+  padding: 13px 16px 16px;
+  border-top: 1px dashed #987746;
+}
+
+.train-loading-status {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) 2.6em; /* 숫자가 바뀌어도 막대 길이는 그대로 */
+  gap: 8px;
+  align-items: center;
+  font-size: 0.8rem;
+  line-height: 1.3;
+}
+
+.train-loading-status progress { width: 100%; height: 10px; accent-color: #1c2940; }
+.train-loading-status span { text-align: right; font-variant-numeric: tabular-nums; }
+.train-loading-error { grid-column: 1 / -1; font-size: 0.85rem; }
+
+.train-passenger {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 106px; /* 375px 화면에서 열 글자 이름이 다 보인다 */
+  gap: 10px;
+  font-size: 0.8rem;
+  line-height: 1.3;
+}
+
+.train-name { display: grid; grid-template-columns: auto 1fr; gap: 4px 6px; min-width: 0; }
+.train-name label { font-weight: 600; white-space: nowrap; }
+
+/* 줄 높이는 그대로 두고 누르는 곳만 위로 넓힌다 */
+.train-hud .train-name button {
+  justify-self: end;
+  min-height: 32px;
+  margin: -15px 0 0;
+  padding: 15px 0 0;
+  border: 0;
+  background: none;
+  color: #5f4317;
+  font-size: 0.72rem;
+  line-height: 1.3;
+  white-space: nowrap;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.train-passenger input[type=text] {
+  grid-column: 1 / -1;
+  width: 100%;
+  min-width: 0;
+  min-height: 46px;
+  box-sizing: border-box;
+  padding: 6px 8px;
+  border: 1px solid #937958;
+  border-radius: 10px;
+  background: #fff8e9;
+  color: inherit;
+  font: inherit;
+  font-size: 16px; /* 이보다 작으면 아이폰이 누를 때 화면을 확대한다 */
+}
+
+/* 여자·남자: 라디오 두 개를 나란한 칸으로 (화살표 키로 고른다) */
+.train-choice { min-width: 0; margin: 0; padding: 0; border: 0; }
+.train-choice legend { margin-bottom: 4px; padding: 0; font-weight: 600; }
+
+.train-choice div {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  border: 1px solid #1c2940;
+  border-radius: 10px;
+}
+
+.train-choice input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  opacity: 0;
+}
+
+.train-choice span {
+  display: grid;
+  place-items: center;
+  min-height: 44px;
+  border-radius: 9px;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
+.train-choice :checked + span { background: #1c2940; color: #fdf3dc; }
+.train-choice :focus-visible + span { outline: 2px solid #1c2940; outline-offset: 3px; }
+
+.train-ticket-actions {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr);
+  gap: 8px;
+}
+
+.train-hud .train-ticket-mute {
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border-color: #937958;
+  background: #fff8e9;
+  color: #1c2940;
+}
+
+.train-hud .train-ticket-mute[aria-pressed="true"] {
+  background: #e8d8bb;
+}
+
+.train-hud .train-board {
+  width: 100%;
+  border-color: #151f32;
+  background: linear-gradient(135deg, #344765, #182337);
+  color: #fff4dc;
+  font-weight: 700;
+}
+
+.train-hud .train-board:disabled { opacity: 0.38; cursor: progress; }
+
+/* 승차권 아래 작은 글씨: 초대받은 사람에게 보이는 객실 안내와 모델 출처 (CC BY 4.0) */
+.train-credit {
+  position: relative;
+  width: min(100%, 560px);
+  margin-top: 6px;
+  color: #ffe9c7;
+  font-size: 0.72rem;
+  line-height: 1.5;
+  text-align: center;
+}
+
+.train-credit p {
+  margin: 0 0 6px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: #100d1bd9; /* 밀밭이나 눈밭 위에서도 읽히게 */
+  word-break: keep-all;
+  text-wrap: balance;
+}
+
+.train-credit summary {
+  width: fit-content;
+  max-width: 100%;
+  margin-inline: auto;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: #100d1bbf;
+  color: #e6d8c4;
+  cursor: pointer;
+}
+
+.train-credit details[open] summary { margin-bottom: 4px; }
+.train-credit a { color: inherit; }
+
+/* 넓은 화면, 그리고 눕힌 작은 휴대폰 (세로로 쌓으면 열차가 다 가린다) */
+@media (min-width: 640px), (min-width: 520px) and (max-height: 479px) {
+  .train-ticket {
+    width: min(100%, 720px);
+    grid-template-columns: minmax(0, 0.9fr) minmax(0, 1fr);
+  }
+
+  .train-ticket-face {
+    border-radius: 15px 0 0 15px;
+    padding-block: 0;
+    padding-inline-end: 34%; /* 칸이 넓적해 절취표가 차지하는 몫이 크다 */
+  }
+
+  .train-ticket-face { --frame: 30px; }
+
+  /* 글자가 그림의 금색 선 안에 들게 */
+  .train-ticket h1 { margin: 0; font-size: clamp(1.25rem, 3.4vw, 1.85rem); }
+  .train-ticket-kind, .train-ticket-to { line-height: 1.3; }
+
+  .train-ticket-desk {
+    align-content: center;
+    padding: 16px 20px;
+    border-top: 0;
+    border-inline-start: 1px dashed #987746;
+  }
+}
+
+/* 눕힌 휴대폰: 안내와 출처를 한 줄에 */
+@media (min-width: 520px) and (max-height: 479px) {
+  .train-ticket-desk { padding-block: 10px 12px; gap: 8px; }
+  /* 탑승 준비는 승차권 그림 아래 빈 곳에 (열차를 덜 가리게) */
+  .train-ticket-face { padding-bottom: 22px; }
+  .train-ticket-face::before { bottom: 22px; }
+  .train-ticket-face::after { bottom: calc(22px + var(--in)); }
+  .train-loading-status:not(:has(.train-loading-error)) { position: absolute; bottom: 8px; left: 20px; width: calc(47.4% - 40px); }
+  .train-credit { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: center; width: min(100%, 720px); line-height: 1.35; }
+  .train-credit p { flex: 1; margin: 0; }
+  .train-credit details[open] { flex-basis: 100%; }
+}
+
+/* 아주 좁은 휴대폰 */
+@media (max-width: 350px) {
+  .train-ticket-face { min-height: 86px; padding-block: 6px; }
+  .train-ticket-face { --frame: 20px; }
+  .train-ticket h1 { margin: 0; font-size: 1.35rem; }
+  .train-ticket-kind, .train-ticket-to { line-height: 1.3; }
+  .train-ticket-desk { padding: 8px 14px 12px; }
+  .train-ticket-desk, .train-ticket-ready { gap: 8px; }
+}
+
+/* 이름을 쓰는 동안: 키보드 위의 좁은 자리에 이름, 모습, 탑승하기만 남긴다 */
+[data-keyboard] :is(.train-ticket-face, [data-ready] .train-loading-status, .train-credit details) { display: none; }
+[data-keyboard] .train-loading { padding-block: max(8px, env(safe-area-inset-top)) 8px; }
+[data-keyboard] .train-ticket { grid-template-columns: minmax(0, 1fr); max-width: 560px; }
+[data-keyboard] .train-ticket-desk { border: 0; }
+
+.train-controls {
+  position: absolute;
+  inset-inline: max(12px, env(safe-area-inset-left)) max(12px, env(safe-area-inset-right));
+  bottom: max(16px, env(safe-area-inset-bottom));
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.train-controls button {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  background: #22192ce8;
+  font-size: 0.85rem;
+}
+
+.train-controls svg { font-size: 1.05rem; }
+
+/* 좁은 화면: 아이콘 위, 이름 아래로 한 줄에 나란히 (버튼이 늘어도 한 줄) */
+@media (max-width: 480px) {
+  .train-controls[data-mode='seat'] { gap: 6px; }
+
+  .train-controls[data-mode='seat'] button {
+    flex: 1;
+    flex-direction: column;
+    gap: 3px;
+    padding: 7px 2px;
+    font-size: 0.72rem;
+    white-space: nowrap;
+  }
+}
+
+.train-ambient {
+  position: absolute;
+  inset: 0;
+  box-sizing: border-box;
+  padding: max(22px, env(safe-area-inset-top)) max(28px, env(safe-area-inset-right))
+    max(22px, env(safe-area-inset-bottom)) max(28px, env(safe-area-inset-left));
+  pointer-events: auto;
+  /* 시계는 왼쪽 위 (하늘 자리): 글자 뒤 모서리만 살짝 어둡게 해 밝은 하늘·눈밭에서도 읽힌다 */
+  background: radial-gradient(ellipse 62% 70% at 0 0, #0c112a8c, transparent 72%);
+}
+
+.train-ambient-night {
+  background-color: #100d1b55;
+}
+
+.train-ambient-info {
+  color: #fff8ec;
+  font-size: clamp(0.95rem, 3.1vmin, 1.3rem);
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  text-shadow: 0 1px 14px #0a0f2699;
+}
+
+.train-ambient time {
+  position: relative;
+  display: block;
+  width: fit-content;
+  font-size: clamp(3.75rem, 16vmin, 8rem);
+  font-weight: 700;
+  letter-spacing: 0; /* 캔버스로 그린 유리 글자와 폭이 같아야 한다 */
+  line-height: 1;
+}
+
+/* 유리 시계: 글자 모양(--clock-glass, ambient.ts가 그림)대로 뒤 풍경을 흐리고 밝힌다. 못 쓰는 브라우저는 위의 흰 글자 그대로 */
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) and (mask-composite: subtract) {
+  .train-ambient time[style] {
+    color: transparent;
+    text-shadow: 0 0.02em 0.2em #080c2059;
+  }
+
+  .train-ambient time[style]::before, .train-ambient time[style]::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+  }
+
+  .train-ambient time[style]::after {
+    background: linear-gradient(168deg, #ffffff7a, #ffffff24 58%, #ffffff52);
+    -webkit-backdrop-filter: blur(7px) saturate(1.7) brightness(1.3);
+    backdrop-filter: blur(7px) saturate(1.7) brightness(1.3);
+    mask: var(--clock-glass) center / 100% 100% no-repeat;
+  }
+
+  /* 가장자리 빛: 글자에서, 살짝 밀린 글자 둘이 겹친 곳을 빼면 테두리만 남는다 (위쪽이 더 밝다) */
+  .train-ambient time[style]::before {
+    z-index: 1;
+    background: linear-gradient(180deg, #fffffff5 12%, #ffffff66 88%);
+    mask: var(--clock-glass) 0 0 / 100% 100% no-repeat,
+      var(--clock-glass) 0.014em 0.02em / 100% 100% no-repeat,
+      var(--clock-glass) -0.011em -0.013em / 100% 100% no-repeat;
+    mask-composite: subtract, intersect;
+  }
+}
+
+.train-ambient-weather {
+  display: flex;
+  align-items: center;
+  gap: 0.45em;
+  margin: 0.45em 0 0 0.3em;
+}
+
+.train-ambient-weather svg {
+  width: 1.4em;
+  height: 1.4em;
+  stroke-width: 1.5;
+  filter: drop-shadow(0 1px 6px #0a0f2699);
+}
+
+.train-ambient-weather b { font-weight: 650; }
+.train-ambient-weather span { opacity: 0.68; }
+
+.train-ambient button {
+  position: absolute;
+  top: max(16px, env(safe-area-inset-top));
+  right: max(16px, env(safe-area-inset-right));
+}
+
+/* 멍 모드는 오래 켜 두는 화면이다. 글자가 늘 같은 자리에 있으면 OLED에 자국이 남으니,
+   7분에 한 바퀴씩 8px 안에서 아주 천천히 옮긴다 (10초에 1px쯤이라 움직임은 보이지 않는다. 화면 여백 12px 안이다) */
+.train-hud[data-mode='ambient'] :is(.train-ambient-info, .train-chat, .train-riders, .train-room-note) {
+  animation: train-wander 420s linear infinite;
+}
+
+@keyframes train-wander {
+  0%, 100% { translate: 0 0; }
+  12.5% { translate: 6px 3px; }
+  25% { translate: 8px -2px; }
+  37.5% { translate: 3px -6px; }
+  50% { translate: -4px -5px; }
+  62.5% { translate: -8px 0; }
+  75% { translate: -5px 6px; }
+  87.5% { translate: 2px 6px; }
+}
+
+.train-controls:is([data-mode='exterior'], [data-mode='terrace']) { min-height: 64px; }
+
+/* 돌아가기는 어느 화면에서나 오른쪽 위 (멍 모드의 돌아가기와 같은 자리) */
+.train-controls .train-back {
+  position: fixed;
+  top: calc(var(--view-top, 0px) + max(16px, env(safe-area-inset-top)));
+  right: max(16px, env(safe-area-inset-right));
+  padding-inline: 12px;
+}
+
+.train-controls .train-shutter:not([hidden]) {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  display: grid;
+  place-items: center;
+  width: 64px; /* 누르는 넓이. 보이는 원은 그 안에 조금 작게 그린다 (좁은 화면에서 대화 입력 줄과 붙어 보였다) */
+  height: 64px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+}
+
+.train-shutter::before, .train-shutter::after {
+  content: '';
+  grid-area: 1 / 1;
+  box-sizing: border-box;
+  border-radius: 50%;
+}
+
+.train-shutter::before { width: 56px; height: 56px; border: 2px solid #fff1da; background: #22192ccc; }
+.train-shutter::after { width: 42px; height: 42px; background: #fff1da; }
+.train-shutter:active::after { background: #e4ba85; }
+
+/* 소리 크기: 왼쪽 위 (오른쪽 위는 사람, 오른쪽 아래는 조작, 왼쪽 아래는 대화) */
+.train-sound {
+  position: absolute;
+  top: max(16px, env(safe-area-inset-top));
+  left: max(12px, env(safe-area-inset-left));
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  width: 200px;
+}
+
+.train-sound > button { display: grid; place-items: center; width: 44px; padding: 0; background: #22192ce8; }
+.train-mute[aria-pressed='true'] { border-color: #8a7f8f; color: #b9adb9; }
+
+.train-sound > div {
+  display: grid;
+  gap: 10px;
+  box-sizing: border-box;
+  width: 200px;
+  margin-top: 4px;
+  padding: 12px;
+  border: 1px solid #bd9667;
+  border-radius: 14px;
+  background: #221a2cf2;
+  font-size: 0.85rem;
+}
+
+.train-sound label { display: grid; grid-template-columns: 3.4em 1fr; align-items: center; gap: 8px; }
+.train-sound input { width: 100%; min-height: 28px; margin: 0; accent-color: #cda26b; pointer-events: auto; }
+
+.train-flash {
+  position: absolute;
+  inset: 0;
+  background: #fff8eb;
+  opacity: 0;
+}
+
+.train-photo-status {
+  position: absolute;
+  bottom: calc(max(16px, env(safe-area-inset-bottom)) + 76px);
+  inset-inline: max(12px, env(safe-area-inset-left)) max(12px, env(safe-area-inset-right));
+  z-index: 1; /* 좁은 화면에선 대화 입력 줄과 같은 높이라 그 위에 보이게 */
+  width: fit-content;
+  margin: auto;
+  text-align: center;
+}
+
+.train-photo-status:not(:empty) {
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: #22192c;
+}
+
+/* 고양이 차장의 검표 도장: 작은 승차권이 내려오고 발자국 도장이 찍힌다 */
+.train-stamp {
+  position: absolute;
+  top: calc(max(16px, env(safe-area-inset-top)) + 108px);
+  left: 50%;
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  box-sizing: border-box;
+  max-width: calc(100vw - 24px);
+  padding: 10px 12px 10px 18px;
+  border: 2px solid #1c2940;
+  border-radius: 12px;
+  background: #f8ecd5;
+  box-shadow: inset 0 0 0 3px #f8ecd5, inset 0 0 0 4px #be913b, 0 10px 24px #0c081aaa;
+  color: #1c2940;
+  transform: translateX(-50%);
+  animation: train-stamp-card 6s ease both;
+}
+
+.train-stamp p { margin: 0; font-size: 0.9rem; font-weight: 600; white-space: nowrap; }
+.train-stamp svg { width: 52px; height: 52px; stroke: none; fill: #a5402f; animation: train-stamp-mark 6s both; }
+.train-stamp svg circle { fill: none; stroke: #a5402f; stroke-width: 1.6; }
+.train-stamp svg circle + circle { stroke-width: 0.8; stroke-dasharray: 2 2; }
+
+@keyframes train-stamp-card {
+  0% { opacity: 0; translate: 0 -14px; }
+  6%, 88% { opacity: 1; translate: 0 0; }
+  100% { opacity: 0; translate: 0 -8px; }
+}
+
+@keyframes train-stamp-mark {
+  0%, 9% { opacity: 0; transform: rotate(-24deg) scale(1.9); }
+  13% { opacity: 1; transform: rotate(-10deg) scale(0.94); }
+  15%, 100% { opacity: 0.92; transform: rotate(-10deg) scale(1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .train-stamp, .train-stamp svg { animation: none; }
+}
+
+/* 친구 객실: 오른쪽 위에 자리(인원수)·초대, 누르면 그 아래 사람과 좌석표. 대화는 아래쪽 (2026-11-30 편지: 넓은 화면은 왼쪽 아래) */
+.train-riders {
+  position: absolute;
+  top: max(16px, env(safe-area-inset-top));
+  right: max(12px, env(safe-area-inset-right));
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.train-riders button {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  background: #22192ce8;
+  font-size: 0.85rem;
+}
+
+/* 좁은 화면: 왼쪽 위 소리 버튼 둘은 세로로 세우고 사람 줄은 촘촘하게 (알림 버튼까지 셋이 보여도 겹치지 않게) */
+@media (max-width: 480px) {
+  .train-sound { flex-direction: column; }
+  .train-riders { gap: 6px; }
+  .train-riders button { padding-inline: 10px; }
+}
+
+/* 아주 좁은 화면: 알림은 종 그림만 (이름은 화면 낭독기에 남는다). 셋이 보일 때 소리 버튼과 겹쳤다 */
+@media (max-width: 350px) {
+  .train-riders { gap: 4px; }
+  .train-riders button { padding-inline: 8px; }
+  .train-riders button:first-child { justify-content: center; width: 44px; padding: 0; font-size: 0; }
+  .train-riders button:first-child svg { font-size: 0.85rem; }
+}
+
+/* 펼침: 좌석표 + 그 아래 함께 탄 사람 (한 줄에 한 명. 길어지면 이 목록만 굴린다) */
+.train-people {
+  position: absolute;
+  top: calc(max(16px, env(safe-area-inset-top)) + 54px);
+  right: max(12px, env(safe-area-inset-right));
+  width: 308px; /* 좌석표 폭: 68 × 4 + 통로 12 + 틈 6 × 4 */
+  padding: 10px;
+  border: 1px solid #bd9667;
+  border-radius: 14px;
+  background: #221a2cf2;
+}
+
+.train-people ul {
+  display: grid;
+  gap: 4px;
+  /* 다섯 줄쯤. 낮은 화면(눕힌 휴대폰)에서는 펼침이 아래 버튼 줄을 덮지 않게 더 줄인다 (두 줄까지) */
+  max-height: max(62px, min(164px, calc(var(--view-height, 100dvh) - 313px)));
+  margin: 10px 0 0;
+  padding: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y pinch-zoom;
+  pointer-events: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #cda26b88 transparent;
+  list-style: none;
+}
+
+.train-people ul:empty { display: none; }
+
+.train-people li {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 5px 11px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: #3a2c3f;
+  color: #ffebcb;
+  font-size: 0.82rem;
+  overflow-wrap: anywhere;
+}
+
+.train-people .train-rider-me { border-color: #cda26b; }
+
+.train-new-room { width: 100%; margin-top: 10px; font-size: 0.85rem; }
+
+/* 좌석표: 위에서 본 객실. 가운데 빈 칸이 통로 */
+.train-seats {
+  display: grid;
+  grid-template-columns: repeat(2, 68px) 12px repeat(2, 68px);
+  gap: 6px;
+}
+
+.train-seats button {
+  min-height: 44px;
+  padding: 4px 6px;
+  overflow: hidden;
+  font-size: 0.78rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.train-seats button > span { display: flex; justify-content: center; white-space: pre; }
+.train-seats button > span > span { overflow: hidden; text-overflow: ellipsis; }
+.train-seats small { display: block; overflow: hidden; color: #cbb39b; font-size: 0.68rem; text-overflow: ellipsis; }
+.train-seats .train-seat-asked { border-style: dashed; border-color: #ffda98; }
+
+.train-rider-sky { display: inline-flex; flex: none; gap: 3px; align-items: center; color: #d9c4ad; font-size: 0.92em; }
+.train-rider-sky svg { font-size: 0.95em; }
+
+/* 자리 바꾸기 카드: 작은 승차권. 오른쪽 위, 사람 줄 아래 */
+.train-swap {
+  position: absolute;
+  z-index: 2;
+  top: calc(max(16px, env(safe-area-inset-top)) + 56px);
+  right: max(12px, env(safe-area-inset-right));
+  box-sizing: border-box;
+  width: min(300px, calc(100vw - 24px));
+  padding: 14px 16px;
+  border: 2px solid #1c2940;
+  border-radius: 12px;
+  background: #f8ecd5;
+  box-shadow: inset 0 0 0 3px #f8ecd5, inset 0 0 0 4px #be913b, 0 10px 24px #0c081aaa; /* 승차권(.train-ticket-desk)과 같은 남색·금색 선 */
+  color: #1c2940;
+}
+
+.train-swap p { margin: 0 0 8px; font-size: 0.9rem; font-weight: 600; overflow-wrap: anywhere; }
+.train-swap i { display: block; height: 3px; margin-bottom: 10px; border-radius: 2px; background: #be913b; transform-origin: left; }
+.train-swap div { display: flex; gap: 8px; }
+.train-swap button { flex: 1; border-color: #1c2940; background: #1c2940; color: #fdf3dc; font-size: 0.85rem; }
+.train-swap button + button { background: none; color: #1c2940; }
+.train-swap :focus-visible { outline-color: #1c2940; }
+
+.train-seats button:nth-child(4n + 3) { grid-column: 4; }
+.train-seats button:disabled { border-color: #6d5a52; color: #b8a79a; cursor: default; }
+.train-seats .train-seat-mine { border-color: #ffda98; color: #ffe9c7; }
+
+/* 대화: 왼쪽 정렬, 버튼 줄 위. 글 목록은 휠·손가락으로 올려 읽는다 (창 그림 화면에서만 누름을 통과시킨다, 아래) */
+.train-chat {
+  --rest: calc(max(16px, env(safe-area-inset-bottom)) + 66px); /* 평소 자리: 버튼 줄 위 */
+  position: absolute;
+  left: max(12px, env(safe-area-inset-left));
+  right: max(12px, env(safe-area-inset-right));
+  bottom: var(--rest);
+  max-width: 340px;
+}
+
+/* 좁은 화면: 양쪽 여백을 같게, 입력 줄이 가로를 꽉 채운다 */
+@media (max-width: 480px) {
+  .train-chat { max-width: none; }
+}
+
+/* 넓은 화면: 오른쪽 버튼 줄·가운데 셔터와 겹치지 않으니 맨 아래로 */
+@media (min-width: 900px) {
+  .train-chat { --rest: max(16px, env(safe-area-inset-bottom)); }
+}
+
+/* 촬영 화면(밖에서 보기·테라스): 가운데 셔터 위로 한 뼘 띄운다. 넓은 화면은 셔터와 옆으로 떨어져 있어 그대로 */
+@media (max-width: 899px) {
+  .train-hud:is([data-mode='exterior'], [data-mode='terrace']) .train-chat { --rest: calc(max(16px, env(safe-area-inset-bottom)) + 84px); }
+}
+
+.train-chat ol {
+  position: relative; /* 줄 위치(offsetTop)를 이 목록 기준으로 잰다 */
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 16em;
+  max-height: min(calc(var(--view-height, 100dvh) * 0.32), 16em); /* 화면 높이에 맞춘다 */
+  margin: 0 0 8px;
+  padding: 0;
+  overflow-y: auto;
+  overflow-anchor: none; /* 읽던 자리는 ui/room.ts가 지킨다 */
+  overscroll-behavior: contain;
+  touch-action: pan-y pinch-zoom;
+  pointer-events: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #cda26b88 transparent;
+  list-style: none;
+  color: #fff8ec;
+  font-size: 0.9rem;
+  line-height: 1.35;
+  text-shadow: 0 1px 8px #0a0f26cc;
+  overflow-wrap: anywhere;
+}
+
+.train-chat li { flex: none; }
+.train-chat li b { margin-right: 2px; color: #ffd9a1; font-weight: 600; }
+.train-chat .train-chat-mine b { color: #bfe3ff; } /* 위 규칙(li b)보다 구체적이어야 먹는다 */
+
+/* 창 그림: 그림이 먼저다. 최근 몇 줄만 보이고 누름은 유리로 간다 */
+.train-hud[data-mode='window'] .train-chat ol { max-height: 5.6em; overflow: hidden; pointer-events: none; }
+
+.train-chat-count { margin: 0 2px 6px; color: #ffe9c7; font-size: 0.78rem; text-align: right; text-shadow: 0 1px 8px #0a0f26cc; }
+.train-chat-count:empty { display: none; }
+.train-chat-over { color: #ffb4a8; }
+
+.train-chat form { display: flex; gap: 6px; pointer-events: auto; }
+
+.train-chat input {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  box-sizing: border-box;
+  padding: 8px 12px;
+  border: 1px solid #cda26b;
+  border-radius: 10px;
+  background: #1b1424e8;
+  color: #fff8ec;
+  font: inherit;
+}
+
+/* 휴대폰 키보드가 열린 동안: 입력 줄이 키보드 바로 위, 위쪽 버튼 아래까지만 쓰고 기록부터 줄인다.
+   아래쪽 버튼과 펼침 판은 자리가 없어 닫을 때까지 감춘다 (돌아가기와 위쪽 버튼은 그대로) */
+[data-keyboard] .train-chat:not([hidden]) {
+  bottom: 8px;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  max-height: calc(100% - 76px - env(safe-area-inset-top));
+}
+
+[data-keyboard] .train-chat > * { flex: none; }
+[data-keyboard] .train-chat ol { flex: 0 1 auto; min-height: 0; }
+[data-keyboard] .train-controls > :not(.train-back),
+[data-keyboard] :is(.train-people, .train-sound > div) { display: none; }
+
+@media (max-width: 480px) {
+  [data-keyboard] .train-chat:not([hidden]) { max-height: calc(100% - 126px - env(safe-area-inset-top)); } /* 소리 버튼 둘이 세로로 서 있다 */
+}
+
+/* 눕힌 휴대폰의 멍 모드: 시계 옆에 (아래에는 자리가 없다) */
+@media (min-width: 481px) {
+  [data-keyboard] [data-mode='ambient'] .train-chat { left: calc(max(28px, env(safe-area-inset-left)) + 220px); }
+}
+
+.train-room-note {
+  position: absolute;
+  top: calc(max(16px, env(safe-area-inset-top)) + 56px);
+  right: max(12px, env(safe-area-inset-right));
+  max-width: min(340px, calc(100vw - 24px));
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-size: 0.85rem;
+}
+
+.train-room-note:not(:empty) { padding: 8px 12px; border-radius: 10px; background: #22192c; }
+
+.train-consent p { max-width: 30ch; margin: 4px; line-height: 1.5; font-size: 0.85rem; }
+
+.train-preview, .train-consent {
+  pointer-events: auto;
+  border: 1px solid #bd9667;
+  border-radius: 16px;
+  padding: 12px;
+  background: #221a2c;
+  color: inherit;
+}
+
+.train-consent::backdrop { background: #100d1b99; }
+
+.train-preview {
+  width: max-content;
+  max-width: calc(100vw - max(24px, env(safe-area-inset-left)) - max(24px, env(safe-area-inset-right)));
+  max-height: calc(100dvh - max(20px, env(safe-area-inset-top)) - max(20px, env(safe-area-inset-bottom)));
+}
+
+.train-preview::backdrop { background: #100d1bdc; }
+
+.train-preview img {
+  display: block;
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: min(68dvh, 650px);
+  margin: auto;
+  border-radius: 8px;
+}
+
+.train-preview-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.train-download {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+}
+
+.train-share-error { max-width: 24ch; margin: 10px auto 0; font-size: 0.85rem; }

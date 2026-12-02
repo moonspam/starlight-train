@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>별빛 열차 | 창밖은 별빛, 옆자리는 너</title>
+    <meta name="description" content="설치 없이 브라우저에서 바로 타는 3D 열차 여행, 별빛 열차. 지금 그곳의 시간과 날씨 그대로, 밀밭을 지나 호수 위를 달려 구름바다까지. 링크 하나 보내고 옆자리를 비워 두세요. 김 서린 창에 같이 낙서해요." />
+    <meta name="theme-color" content="#0b1026" />
+    <link rel="canonical" href="https://moonspam.github.io/starlight-train/" />
+    <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16.png" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
+    <link rel="icon" type="image/png" sizes="48x48" href="/favicon-48.png" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/favicon-192.png" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <meta property="og:type" content="website" />
+    <meta property="og:locale" content="ko_KR" />
+    <meta property="og:site_name" content="별빛 열차" />
+    <meta property="og:title" content="별빛 열차 | 창밖은 별빛, 옆자리는 너" />
+    <meta property="og:description" content="지금 그곳의 시간과 날씨 그대로, 밀밭을 지나 호수 위를 달려 구름바다까지. 링크 하나 보내고 옆자리를 비워 두세요. 김 서린 창에 같이 낙서해요." />
+    <meta property="og:url" content="https://moonspam.github.io/starlight-train/" />
+    <meta property="og:image" content="https://moonspam.github.io/starlight-train/starlight-train-social.jpg" />
+    <meta property="og:image:type" content="image/jpeg" />
+    <meta property="og:image:width" content="1536" />
+    <meta property="og:image:height" content="1024" />
+    <meta property="og:image:alt" content="따뜻한 조명이 켜진 열차 객실에서 두 승객이 별이 비치는 밤 호수를 바라보는 그림" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:image:alt" content="따뜻한 조명이 켜진 열차 객실에서 두 승객이 별이 비치는 밤 호수를 바라보는 그림" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebSite",
+        "name": "별빛 열차",
+        "alternateName": "Starlight Train",
+        "url": "https://moonspam.github.io/starlight-train/",
+        "inLanguage": "ko",
+        "description": "지금 그곳의 시간과 날씨 그대로 달리는 3D 열차 여행. 설치 없이 브라우저에서 친구와 나란히 앉아 이야기하고, 김 서린 창에 함께 그림을 그려요."
+      }
+    </script>
+    <style>
+      /* touch-action: 한 화면짜리라 손가락으로 끌어 밀리지 않게 한다 (두 손가락 확대는 그대로). 이름을 정하는 창이 열려 있으면 키보드에 가린 단추로 끌어 갈 수 있게 풀어 둔다. 스크롤하는 대화 목록은 hud.css가 따로 푼다 */
+      html, body { margin: 0; height: 100%; background: #0b1026; overflow: hidden; overscroll-behavior: none; }
+      html:not(:has(dialog[open])), html:not(:has(dialog[open])) body { touch-action: pinch-zoom; }
+      /* --scene-*: 휴대폰 키보드가 열린 동안 장면을 놓을 자리 (ui/viewport.ts). 평소에는 화면 전체 */
+      canvas { position: fixed; top: var(--scene-top, 0px); left: 0; width: 100%; height: var(--scene-height, 100%); touch-action: none; }
+    </style>
+  </head>
+  <body>
+    <noscript>
+      <main style="max-width: 42rem; margin: 3rem auto; padding: 0 1rem; color: #fff5df; font-family: system-ui, sans-serif;">
+        <h1>별빛 열차</h1>
+        <p>별빛 열차(Starlight Train)는 브라우저에서 떠나는 3D 열차 여행입니다. 객실이나 테라스에서 시간과 날씨에 따라 달라지는 풍경을 보고, 환경음과 음악을 들으며 쉬어 갈 수 있어요.</p>
+        <p>초대 링크를 보내면 친구와 같은 객실에서 대화하고 유리창에 함께 그림을 그릴 수 있어요.</p>
+        <p>탑승하려면 브라우저에서 JavaScript를 켜 주세요.</p>
+      </main>
+    </noscript>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

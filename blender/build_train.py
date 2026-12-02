@@ -1,0 +1,264 @@
+"""열차 외관: 객차 겉껍데기(초록 판재 + 놋쇠 띠·리벳) + 앞쪽 탄수차·기관차 (05 구도용). glb로 내보낸다.
+
+실행: blender -b -P blender/build_train.py
+결과: src/scene/train.glb (Draco)
+
+좌표는 three.js 기준. 객실 내부(build_cabin.py)는 |x|<1.5, z -2.1..2.1 을 차지하고, 이 겉껍데기가 그 바깥을 덮는다.
+진행 방향은 +z (기관차가 출입문 쪽), 큰 창(-z)이 열차 맨 뒤다. 레일 윗면 y=-0.83, 수면 y=-1.0.
+빈 오브젝트 P_chimney = 굴뚝 꼭대기(빛가루가 나오는 곳).
+재질: body(초록 판재), brass, roof, iron(검정), wheel, window(불 켜진 창), coal, headlamp.
+일부러 실존 기관차(특히 연기 차단판 달린 대형기)를 닮지 않게 작고 둥근 범용 형태로 만든다.
+"""
+import math
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import geo  # noqa: E402
+from geo import box, frame, frame_axes, lathe, rrect, slab, sweep, tube  # noqa: E402
+
+OUT = os.path.join(geo.ROOT, 'src/scene/train.glb')
+geo.init({
+    'body': (0.06, 0.2, 0.12), 'brass': (0.6, 0.42, 0.15), 'roof': (0.08, 0.08, 0.1), 'iron': (0.03, 0.03, 0.035),
+    'wheel': (0.05, 0.04, 0.04), 'window': (1.0, 0.7, 0.35), 'coal': (0.02, 0.02, 0.02), 'headlamp': (1.0, 0.9, 0.7),
+    'deck': (0.3, 0.17, 0.09), 'lantern': (1.0, 0.75, 0.4), 'railing': (0.6, 0.42, 0.15),
+})
+XS, ZE, TOPS, BOT, T = 1.56, 3.16, 2.35, -0.3, 0.06  # 객실 내부(z ±3.0, 벽 두께 0.1) 바깥
+RAIL = -0.83
+R2, RC = 3.48, -0.7                                  # 지붕 아치 반지름·중심 높이
+roof_y = lambda x: RC + math.sqrt(R2 * R2 - x * x)  # noqa: E731
+
+PROF_FRAME = [(-0.03, 0), (-0.03, 0.02), (-0.01, 0.035), (0.02, 0.03), (0.035, 0.012), (0.035, 0)]
+
+
+def rivets(fr, name, u0, u1, v, step=0.22):
+    n = int((u1 - u0) / step)
+    for i in range(n + 1):
+        lathe(fr, f'{name}{i}', 'brass', [(0, 0.02), (0.016, 0.012), (0.018, 0.0)], (u0 + i * step, v, 0.0), 8, True)
+
+
+def side(name, fr, holes):
+    """옆 겉판: fr의 w = 바깥, u = 열차 길이 방향"""
+    slab(fr, name, 'body', rrect(-ZE, BOT, ZE, TOPS, 0), [rrect(*h) for h in holes], T)
+    for i, h in enumerate(holes):
+        x0, y0, x1, y1, r = h
+        sweep(fr, f'ink_{name}_wf{i}', 'brass', [(x, y, 0) for x, y in rrect(x0 - 0.03, y0 - 0.03, x1 + 0.03, y1 + 0.03, r + 0.03)],
+              PROF_FRAME)
+    for v, hgt in ((0.68, 0.08), (2.06, 0.07), (BOT + 0.06, 0.1)):  # 큰 창(0.77~1.96)을 가로지르지 않게
+        box(fr, f'{name}_band{v}', 'brass', (2 * ZE, hgt, 0.02), (0, v, 0.01), 0.006)
+        rivets(fr, f'{name}_riv{v}', -ZE + 0.08, ZE - 0.08, v)
+    for u in (-ZE + 0.04, ZE - 0.04):
+        box(fr, f'{name}_corner{u}', 'brass', (0.05, TOPS - BOT, 0.03), (u, (TOPS + BOT) / 2, 0.015), 0.008)
+        tube(fr, f'ink_{name}_grab{u}', 'brass', [(u * 0.97, 0.1, 0.0), (u * 0.97, 0.1, 0.07), (u * 0.97, 0.9, 0.07),
+                                                    (u * 0.97, 0.9, 0.0)], 0.015, up=(1, 0, 0))
+
+
+# 객실 창과 같은 자리 (조금 크게): 왼쪽 u = z, 오른쪽 u = -z
+WIN_V = (0.99, 1.89)
+LEFT = frame((-XS, 0, 0), (0, 0, 1), (-1, 0, 0))
+RIGHT = frame((XS, 0, 0), (0, 0, -1), (1, 0, 0))
+# 부스 큰 창(z ±0.85, y 0.78~1.95)과 양 끝 작은 창(z ±(1.75~2.5)) — 객실 구멍보다 조금 크게. 양쪽 대칭이라 u 부호와 무관
+SHELL_HOLES = [(-0.86, 0.77, 0.86, 1.96, 0.11)] + [(a - 0.01, WIN_V[0], b + 0.01, WIN_V[1], 0.07) for a, b in ((-2.5, -1.75), (1.75, 2.5))]
+side('left', LEFT, SHELL_HOLES)
+side('right', RIGHT, SHELL_HOLES)
+
+# 양 끝 벽: 뒤(큰 창), 앞(출입문)
+arch = [(XS * (1 - 2 * k / 20), roof_y(XS * (1 - 2 * k / 20))) for k in range(21)]
+end_outline = [(-XS, BOT), (XS, BOT)] + arch
+REAR = frame((0, 0, -ZE), (-1, 0, 0), (0, 0, -1))
+FRONT = frame((0, 0, ZE), (1, 0, 0), (0, 0, 1))
+door = (-0.44, BOT + 0.25, 0.44, 2.03)
+rear_wins = [(-1.13, 1.04, -0.67, 1.76, 0.06), (0.67, 1.04, 1.13, 1.76, 0.06)]  # 뒷문 양옆 작은 창
+slab(REAR, 'rear', 'body', end_outline, [rrect(*door, 0)] + [rrect(*w) for w in rear_wins], T)
+for i, w in enumerate(rear_wins):
+    sweep(REAR, f'ink_rear_wf{i}', 'brass', [(x, y, 0) for x, y in rrect(w[0] - 0.03, w[1] - 0.03, w[2] + 0.03, w[3] + 0.03, 0.09)], PROF_FRAME)
+sweep(REAR, 'rear_df', 'brass', [(door[2] + 0.03, BOT + 0.25, 0), (door[2] + 0.03, door[3] + 0.03, 0),
+                                (door[0] - 0.03, door[3] + 0.03, 0), (door[0] - 0.03, BOT + 0.25, 0)], PROF_FRAME, closed=False)
+slab(FRONT, 'front', 'body', end_outline, [rrect(*door, 0)], T)
+sweep(FRONT, 'front_df', 'brass', [(door[2] + 0.03, BOT + 0.25, 0), (door[2] + 0.03, door[3] + 0.03, 0),
+                                   (door[0] - 0.03, door[3] + 0.03, 0), (door[0] - 0.03, BOT + 0.25, 0)], PROF_FRAME, closed=False)
+for fr, nm in ((REAR, 'rear'), (FRONT, 'front')):
+    box(fr, f'{nm}_band', 'brass', (2 * XS, 0.08, 0.02), (0, 0.9 if nm == 'front' else 0.5, 0.01), 0.006)
+    box(fr, f'{nm}_buffer', 'iron', (2.4, 0.22, 0.12), (0, BOT - 0.05, 0.06), 0.02)
+    for x in (-0.9, 0.9):
+        zz = -ZE - 0.12 if nm == 'rear' else ZE + 0.12
+        lathe(frame_axes((x, BOT - 0.05, zz), (1, 0, 0), (0, 0, -1 if nm == 'rear' else 1)), f'{nm}_buf{x}', 'brass',
+              [(0, 0.2), (0.12, 0.2), (0.12, 0.0), (0.07, 0.0), (0.07, -0.12), (0, -0.12)], (0, 0, 0), 14, True)
+
+# 지붕: 바깥으로 볼록한 아치 면 + 처마
+import bmesh  # noqa: E402
+import bpy  # noqa: E402
+from mathutils import Vector  # noqa: E402
+bm = bmesh.new()
+NA, X2, Z2 = 28, 1.66, ZE + 0.12
+rows = [[bm.verts.new((x, roof_y(x), z)) for x in [-X2 + 2 * X2 * i / NA for i in range(NA + 1)]] for z in (-Z2, Z2)]
+for i in range(NA):
+    f = bm.faces.new((rows[0][i], rows[0][i + 1], rows[1][i + 1], rows[1][i]))
+    f.normal_update()
+    if f.normal.dot(f.calc_center_median() - Vector((0, RC, f.calc_center_median().z))) < 0:
+        f.normal_flip()
+geo.new_obj('ink_roof', bm, 'roof', frame((0, 0, 0), (1, 0, 0), (0, 0, 1)))
+ROOM = frame((0, 0, 0), (1, 0, 0), (0, 0, 1))
+for x in (-1, 1):
+    box(ROOM, f'eave{x}', 'brass', (0.06, 0.06, 2 * Z2), (x * X2, roof_y(X2) - 0.02, 0), 0.01)
+    box(ROOM, f'gutter{x}', 'roof', (0.14, 0.05, 2 * Z2), (x * 1.6, TOPS + 0.02, 0), 0.01)
+for k in range(3):  # 지붕 환기구
+    z = -1.4 + k * 1.4
+    box(ROOM, f'ink_vent{k}', 'roof', (0.35, 0.16, 0.35), (0, roof_y(0) + 0.06, z), 0.04, 3)
+
+# 차대·대차·바퀴
+box(ROOM, 'underframe', 'iron', (2.6, 0.14, 2 * ZE), (0, BOT - 0.07, 0), 0.01)
+
+
+def wheelset(z, r, name, xg=0.72):
+    for x in (-xg, xg):
+        sgn = 1 if x > 0 else -1
+        prof = [(0, -0.06), (r, -0.06), (r + 0.03, -0.03), (r, 0.0), (r * 0.82, 0.0), (r * 0.8, 0.04), (0.08, 0.05), (0, 0.06)]
+        lathe(frame_axes((x, RAIL + r, z), (0, 0, 1), (sgn, 0, 0)), f'ink_{name}{x}', 'wheel', prof, (0, 0, 0), 24, True)
+        lathe(frame_axes((x + sgn * 0.065, RAIL + r, z), (0, 0, 1), (sgn, 0, 0)), f'{name}hub{x}', 'brass',
+              [(0, 0.0), (0.07, 0.0), (0.05, 0.03), (0, 0.035)], (0, 0, 0), 12, True)
+    tube(ROOM, f'{name}axle', 'iron', [(-xg, RAIL + r, z), (xg, RAIL + r, z)], 0.04, up=(0, 1, 0))
+
+
+def lathe_x(name, mat, prof, center, seg=24):
+    """회전축이 z인 회전체 (보일러 등): 로컬 v축을 z로 눕힌다"""
+    cx, cy, cz = center
+    return lathe(frame_axes((cx, cy, cz), (1, 0, 0), (0, 0, 1)), name, mat, prof, (0, 0, 0), seg, True)
+
+
+for bz in (-2.3, 2.3):
+    box(ROOM, f'bogie{bz}', 'iron', (1.7, 0.18, 1.6), (0, RAIL + 0.45, bz), 0.02)
+    for dz in (-0.5, 0.5):
+        wheelset(bz + dz, 0.34, f'cw{bz}{dz}')
+
+# ── 탄수차 ──
+DZ = ZE - 2.16  # 객차가 길어진 만큼 탄수차·기관차를 앞으로
+TZ0, TZ1 = 2.65 + DZ, 5.9 + DZ
+box(ROOM, 'ink_tender', 'body', (2.5, 1.7, TZ1 - TZ0), (0, -0.05 + 0.85, (TZ0 + TZ1) / 2), 0.05, 3)
+box(ROOM, 'tender_band', 'brass', (2.52, 0.08, TZ1 - TZ0 + 0.02), (0, 0.55, (TZ0 + TZ1) / 2), 0.01)
+box(ROOM, 'tender_band2', 'brass', (2.52, 0.06, TZ1 - TZ0 + 0.02), (0, 1.62, (TZ0 + TZ1) / 2), 0.01)
+box(ROOM, 'coal', 'coal', (2.2, 0.3, TZ1 - TZ0 - 0.5), (0, 1.75, (TZ0 + TZ1) / 2 + 0.1), 0.12, 2)
+box(ROOM, 'tender_frame', 'iron', (2.3, 0.2, TZ1 - TZ0), (0, -0.15, (TZ0 + TZ1) / 2), 0.01)
+for z in (3.1 + DZ, 3.9 + DZ, 4.7 + DZ, 5.5 + DZ):
+    wheelset(z, 0.34, f'tw{z}')
+box(ROOM, 'coupler', 'iron', (0.3, 0.15, TZ0 - ZE + 0.2), (0, BOT - 0.05, (ZE + TZ0) / 2), 0.02)
+
+# ── 기관차 ──
+CZ0, CZ1, BZ1 = 6.2 + DZ, 8.1 + DZ, 12.3 + DZ
+box(ROOM, 'ink_cab', 'body', (2.6, 2.3, CZ1 - CZ0), (0, -0.1 + 1.15, (CZ0 + CZ1) / 2), 0.04, 3)
+for x in (-1.31, 1.31):
+    box(ROOM, f'cabwin{x}', 'window', (0.02, 0.62, 0.8), (x, 1.45, (CZ0 + CZ1) / 2 + 0.1), 0.0)
+    box(ROOM, f'cabwinf{x}', 'brass', (0.03, 0.7, 0.88), (x * 1.002, 1.45, (CZ0 + CZ1) / 2 + 0.1), 0.01)
+for x in (-0.65, 0.65):
+    box(ROOM, f'cabfront{x}', 'window', (0.55, 0.45, 0.02), (x, 1.75, CZ1 + 0.005), 0.0)
+cab_roof = bmesh.new()
+rr, rcy = 2.2, 2.25 - 2.2 + 0.25
+rws = [[cab_roof.verts.new((x, rcy + math.sqrt(rr * rr - x * x), z)) for x in [-1.45 + 2.9 * i / 16 for i in range(17)]]
+       for z in (CZ0 - 0.25, CZ1 + 0.2)]
+for i in range(16):
+    f = cab_roof.faces.new((rws[0][i], rws[0][i + 1], rws[1][i + 1], rws[1][i]))
+    f.normal_update()
+    if f.normal.y < 0:
+        f.normal_flip()
+geo.new_obj('ink_cabroof', cab_roof, 'roof', ROOM)
+box(ROOM, 'cab_band', 'brass', (2.62, 0.07, CZ1 - CZ0 + 0.02), (0, 0.9, (CZ0 + CZ1) / 2), 0.01)
+
+BY = 1.2
+lathe_x('ink_boiler', 'body', [(0, 0), (0.78, 0), (0.78, BZ1 - CZ1), (0, BZ1 - CZ1)], (0, BY, CZ1), 32)
+for k, z in enumerate((CZ1 + 0.3, CZ1 + 1.6, CZ1 + 2.9)):
+    lathe_x(f'bband{k}', 'brass', [(0.785, 0), (0.8, 0), (0.8, 0.08), (0.785, 0.08)], (0, BY, z), 32)
+lathe_x('ink_smokebox', 'iron', [(0, 0), (0.82, 0), (0.82, 0.75), (0.7, 0.85), (0, 0.85)], (0, BY, BZ1 - 0.1), 32)
+lathe_x('smokedoor', 'brass', [(0, 0.86), (0.18, 0.86), (0.14, 0.92), (0, 0.93)], (0, BY, BZ1 - 0.1), 16)
+lathe(ROOM, 'ink_chimney', 'iron', [(0, 0), (0.26, 0), (0.2, 0.25), (0.2, 0.75), (0.32, 1.05), (0.3, 1.1), (0, 1.1)],
+      (0, BY + 0.7, BZ1 + 0.3), 20, True)
+lathe(ROOM, 'chimney_rim', 'brass', [(0.29, 1.03), (0.35, 1.06), (0.33, 1.12), (0.27, 1.1)], (0, BY + 0.7, BZ1 + 0.3), 20, True)
+lathe(ROOM, 'ink_dome', 'brass', [(0, 0), (0.42, 0), (0.36, 0.25), (0.22, 0.45), (0, 0.5)], (0, BY + 0.68, CZ1 + 2.2), 20, True)
+lathe(ROOM, 'ink_sanddome', 'body', [(0, 0), (0.34, 0), (0.28, 0.2), (0, 0.32)], (0, BY + 0.7, CZ1 + 1.0), 18, True)
+lathe(ROOM, 'whistle', 'brass', [(0, 0), (0.05, 0), (0.05, 0.25), (0.08, 0.3), (0, 0.32)], (0.25, BY + 0.72, CZ1 + 0.35), 10, True)
+lathe_x('ink_headlamp_body', 'brass', [(0, 0), (0.17, 0), (0.17, 0.3), (0, 0.3)], (0, BY + 1.0, BZ1 + 0.45), 16)
+lathe_x('headlamp', 'headlamp', [(0, 0.3), (0.15, 0.3), (0, 0.31)], (0, BY + 1.0, BZ1 + 0.45), 16)
+for x in (-1, 1):
+    box(ROOM, f'runboard{x}', 'iron', (0.32, 0.05, BZ1 - CZ1 + 0.6), (x * 1.0, 0.42, (CZ1 + BZ1) / 2 + 0.2), 0.01)
+    box(ROOM, f'runedge{x}', 'brass', (0.03, 0.06, BZ1 - CZ1 + 0.6), (x * 1.16, 0.42, (CZ1 + BZ1) / 2 + 0.2), 0.005)
+    tube(ROOM, f'handrail{x}', 'brass', [(x * 0.86, BY + 0.35, CZ1 + 0.1), (x * 0.86, BY + 0.35, BZ1 - 0.1)], 0.018, up=(0, 1, 0))
+box(ROOM, 'loco_frame', 'iron', (1.5, 0.35, BZ1 - CZ0 + 1.0), (0, 0.05, (CZ0 + BZ1) / 2 + 0.4), 0.02)
+box(ROOM, 'beam', 'iron', (2.4, 0.3, 0.15), (0, -0.05, BZ1 + 1.0), 0.02)
+for x in (-0.85, 0.85):
+    lathe(frame_axes((x, -0.05, BZ1 + 1.08), (1, 0, 0), (0, 0, 1)), f'lbuf{x}', 'brass',
+          [(0, 0), (0.12, 0), (0.12, 0.2), (0.07, 0.2), (0.07, 0.32), (0, 0.32)], (0, 0, 0), 14, True)
+DR = 0.6
+for k, z in enumerate((CZ1 + 0.45, CZ1 + 1.75, CZ1 + 3.05)):
+    wheelset(z, DR, f'dw{k}', 0.74)
+for x in (-0.86, 0.86):
+    box(ROOM, f'rod{x}', 'brass', (0.04, 0.08, 2.75), (x, RAIL + DR - 0.15, CZ1 + 1.75), 0.01)
+wheelset(BZ1 + 0.55, 0.34, 'lead')
+box(ROOM, 'cylinder_box', 'iron', (2.0, 0.45, 0.7), (0, 0.15, BZ1 + 0.4), 0.06, 2)
+
+geo.empty('P_chimney', (0, BY + 0.7 + 1.12, BZ1 + 0.3))
+
+# ── 뒤 테라스 (전망 데크): 나무 바닥, 놋쇠 난간, 차양 지붕, 흔들리는 등불 2개 ──
+TZ_IN, TZ_OUT = -ZE, -4.65
+box(ROOM, 'deck', 'deck', (2.7, 0.07, TZ_IN - TZ_OUT), (0, -0.035, (TZ_IN + TZ_OUT) / 2), 0.01)
+for k in range(9):  # 바닥 널 홈
+    x = -1.2 + k * 0.3
+    box(ROOM, f'deck_gap{k}', 'iron', (0.012, 0.004, TZ_IN - TZ_OUT - 0.04), (x, 0.001, (TZ_IN + TZ_OUT) / 2), 0)
+box(ROOM, 'deck_frame', 'iron', (2.6, 0.18, TZ_IN - TZ_OUT), (0, -0.16, (TZ_IN + TZ_OUT) / 2), 0.01)
+box(ROOM, 'deck_beam', 'brass', (2.74, 0.06, 0.06), (0, -0.04, TZ_OUT + 0.03), 0.01)
+RX, RZ = 1.3, TZ_OUT + 0.08
+rail_pts = [(-RX, TZ_IN - 0.02), (-RX, RZ), (RX, RZ), (RX, TZ_IN - 0.02)]
+for h, r in ((1.02, 0.024), (0.56, 0.014), (0.12, 0.014)):
+    tube(ROOM, f'trail{h}', 'railing', [(x, h, z) for x, z in rail_pts], r, up=(0, 1, 0))
+for (x0, z0), (x1, z1) in zip(rail_pts[:-1], rail_pts[1:]):  # 난간살
+    L = math.hypot(x1 - x0, z1 - z0)
+    n = max(2, int(L / 0.16))
+    for k in range(1, n):
+        t = k / n
+        x, z = x0 + (x1 - x0) * t, z0 + (z1 - z0) * t
+        tube(ROOM, f'bal{x:.2f}{z:.2f}', 'railing', [(x, 0.12, z), (x, 1.02, z)], 0.013, up=(1, 0, 0) if abs(z1 - z0) > 0.1 else (0, 0, 1))
+CANOPY_Y = roof_y(RX)
+for x in (-RX, RX):  # 모서리 기둥 (차양까지)
+    lathe(ROOM, f'ink_tpost{x}', 'brass', [(0, 0), (0.05, 0), (0.035, 0.08), (0.03, CANOPY_Y - 0.15), (0.05, CANOPY_Y - 0.05), (0, CANOPY_Y)],
+          (x, 0, RZ), 12, True)
+    lathe(ROOM, f'tfinial{x}', 'brass', [(0, 0), (0.045, 0.02), (0.03, 0.1), (0, 0.16)], (x, 1.02, RZ), 10, True)
+# 차양: 지붕 곡면을 뒤로 늘인 얇은 판 (위·아래 면)
+cbm = bmesh.new()
+for sign, dy in ((1, 0.0), (-1, -0.035)):
+    rws2 = [[cbm.verts.new((x, roof_y(x) + dy, z)) for x in [-X2 + 2 * X2 * i / NA for i in range(NA + 1)]] for z in (TZ_IN, TZ_OUT - 0.1)]
+    for i in range(NA):
+        f = cbm.faces.new((rws2[0][i], rws2[0][i + 1], rws2[1][i + 1], rws2[1][i]))
+        f.normal_update()
+        want = sign  # 위 판은 바깥(위), 아래 판은 안(아래)을 향하게
+        if (f.normal.y > 0) != (want > 0):
+            f.normal_flip()
+geo.new_obj('ink_canopy', cbm, 'roof', ROOM)
+canopy_edge = [-X2 + 2 * X2 * i / NA for i in range(NA + 1)]
+tube(ROOM, 'canopy_edge', 'railing', [(x, roof_y(x) - 0.018, TZ_OUT - 0.1) for x in canopy_edge], 0.022, up=(0, 0, 1))
+for x in (-1, 1):
+    box(ROOM, f'canopy_eave{x}', 'brass', (0.05, 0.05, TZ_IN - TZ_OUT + 0.1), (x * X2, roof_y(X2) - 0.03, (TZ_IN + TZ_OUT - 0.1) / 2), 0.01)
+
+# 등불: 기둥에 단 팔에 매달림. 매단 점에 빈 오브젝트를 두고 자식으로 → three에서 바람에 흔든다
+SWAY = []
+for i, x in enumerate((-RX + 0.02, RX - 0.02)):
+    hang = (x * 0.86, CANOPY_Y - 0.42, RZ + 0.02)
+    tube(ROOM, f'ink_tarm{i}', 'brass', [(x, CANOPY_Y - 0.35, RZ), (x * 0.93, CANOPY_Y - 0.32, RZ), (hang[0], CANOPY_Y - 0.36, RZ + 0.02),
+                                       (hang[0], hang[1], hang[2])], 0.012, up=(0, 0, 1))
+    n0 = len(geo.objects)
+    hf = frame(hang, (1, 0, 0), (0, 0, 1))
+    lathe(hf, f'tlant_cap{i}', 'brass', [(0, -0.02), (0.07, -0.04), (0.09, -0.06), (0.0, -0.05)], (0, 0, 0), 12, True)
+    lathe(hf, f'tlant_glass{i}', 'lantern', [(0.0, -0.3), (0.065, -0.28), (0.075, -0.17), (0.06, -0.06), (0.0, -0.05)], (0, 0, 0), 12, True)
+    lathe(hf, f'tlant_base{i}', 'brass', [(0, -0.33), (0.07, -0.31), (0.06, -0.29), (0, -0.29)], (0, 0, 0), 12, True)
+    pivot = bpy.data.objects.new(f'sway_lantern{i}', None)
+    pivot.location = geo.B(*hang)
+    geo.coll.objects.link(pivot)
+    bpy.context.view_layer.update()
+    for ob in geo.objects[n0:]:
+        mw = ob.matrix_world.copy()
+        ob.parent = pivot
+        ob.matrix_world = mw
+        SWAY.append(ob)
+    del geo.objects[n0:]
+    geo.empty(f'L_terrace{i}', (hang[0], hang[1] - 0.18, hang[2] + 0.1), range=4.5, power=1.1)
+
+merged = geo.merge()
+geo.uv_maps(merged + SWAY)
+geo.export(OUT)
