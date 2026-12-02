@@ -54,16 +54,16 @@ test('when the free quota runs out, Ena says once that she is resting and does n
   const fetch = vi.fn(async () => answers.shift()!);
   vi.stubGlobal('fetch', fetch);
   const said: string[] = [];
-  const ena = createEna('k', () => '밀밭역', { reply: (text) => said.push(text), error: () => said.push('error') });
-  ena.say('노을', '안녕');
+  const ena = createEna('k', '노을', () => '밀밭역', { reply: (text) => said.push(text), error: () => said.push('error') });
+  ena.say('안녕');
   await vi.advanceTimersByTimeAsync(5000); // 답은 조금 기다렸다 뜬다
   expect(said).toEqual([sleepy(45_000)]);
-  ena.say('노을', '자?');
-  ena.say('노을', '일어나');
+  ena.say('자?');
+  ena.say('일어나');
   await Promise.resolve();
   expect(fetch).toHaveBeenCalledTimes(1); // 쉬는 동안은 묻지 않고, 졸린 말도 되풀이하지 않는다
   vi.advanceTimersByTime(46_000);
-  ena.say('노을', '이제 괜찮아?');
+  ena.say('이제 괜찮아?');
   await vi.advanceTimersByTimeAsync(5000);
   expect(said.at(-1)).toBe('다시 왔어!');
   expect(JSON.parse((fetch.mock.calls[1] as unknown as [string, { body: string }])[1].body).input).toContain('노을: 자?'); // 쉬는 동안 한 말도 함께 보낸다
@@ -84,7 +84,7 @@ test('waits a moment before answering, longer for longer answers', async () => {
   vi.useFakeTimers();
   vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ steps: [{ type: 'model_output', content: [{ type: 'text', text: '안녕!' }] }] }), { status: 200 })));
   const said: string[] = [];
-  createEna('k', () => '밀밭역', { reply: (text) => said.push(text), error: () => said.push('error') }).say('노을', '안녕');
+  createEna('k', '노을', () => '밀밭역', { reply: (text) => said.push(text), error: () => said.push('error') }).say('안녕');
   await vi.advanceTimersByTimeAsync(900);
   expect(said).toEqual([]); // 아직
   await vi.advanceTimersByTimeAsync(300);
@@ -95,17 +95,19 @@ test('waits a moment before answering, longer for longer answers', async () => {
 test('remembers passenger words across rides and forgets only an unambiguous target', async () => {
   page('#ena');
   const {memoryCommand: command, memories} = await import('./enaMemory');
-  expect(command('저장하지 마', '')).toBeUndefined();
-  expect(command('“기억해 줘”라고 말했어', '')).toBeUndefined();
-  expect(command('내 이름 기억해?', '')).toBeUndefined();
-  expect(command('이건 안 기억해', '')).toBeUndefined();
-  command('나 지도책 좋아해. 다음에도 기억해 줘', '');
-  command('이거 잊지 마', '지도책을 샀어');
-  expect(memories()).toEqual(['나 지도책 좋아해','지도책을 샀어']);
-  command('지도책 얘기 지워줘', '');
-  expect(memories()).toHaveLength(2);
-  command('2번 지워줘', '');
-  expect(command('뭘 기억하고 있어?', '')?.reply).toContain('지도책 좋아해');
-  command('그건 잊어줘', '');
-  expect(memories()).toEqual([]);
+  expect(command('노을', '저장하지 마', '')).toBeUndefined();
+  expect(command('노을', '“기억해 줘”라고 말했어', '')).toBeUndefined();
+  expect(command('노을', '내 이름 기억해?', '')).toBeUndefined();
+  expect(command('노을', '이건 안 기억해', '')).toBeUndefined();
+  command('노을', '나 지도책 좋아해. 다음에도 기억해 줘', '');
+  command('노을', '이거 잊지 마', '지도책을 샀어');
+  expect(memories('노을')).toEqual(['나 지도책 좋아해','지도책을 샀어']);
+  expect(memories('윤슬')).toEqual([]);
+  command('윤슬', '기억 전부 지워줘', '');
+  command('노을', '지도책 얘기 지워줘', '');
+  expect(memories('노을')).toHaveLength(2);
+  command('노을', '2번 지워줘', '');
+  expect(command('노을', '뭘 기억하고 있어?', '')?.reply).toContain('지도책 좋아해');
+  command('노을', '그건 잊어줘', '');
+  expect(memories('노을')).toEqual([]);
 });

@@ -22,6 +22,7 @@ export const stationNames: Record<StationId, string> = {
 
 const NAME_KEY = 'starlight-name-typed'; // 직접 쓴 이름
 const OLD_NAME_KEY = 'starlight-name';   // 추천 이름까지 저장하던 때의 열쇠
+const ENA_NAME_KEY = 'starlight-ena-last-name';
 const LOOK_KEY = 'starlight-look';
 function remembered(key: string): string | null {
   try {
@@ -33,6 +34,7 @@ function remembered(key: string): string | null {
 
 /** invited: 초대 주소로 들어왔는가, ena: 에나가 타는 비밀 주소인가 (승차권에 안내를 보인다). */
 export function createHud(handlers: HudHandlers, invited: boolean, ena = false): Hud {
+  const enaRide = ena && !invited;
   void loadFont();
   const root = document.createElement('div');
   root.className = 'train-hud';
@@ -51,7 +53,7 @@ export function createHud(handlers: HudHandlers, invited: boolean, ena = false):
           <div class="train-passenger">
             <div class="train-name">
               <label for="train-name">승객 이름</label>
-              <button type="button">이름 다시 추천</button>
+              ${enaRide ? '' : '<button type="button">이름 다시 추천</button>'}
               <input id="train-name" type="text" name="name" required maxlength="${NAME_MAX}" autocomplete="nickname" enterkeyhint="done">
             </div>
             <fieldset class="train-choice">
@@ -140,14 +142,14 @@ export function createHud(handlers: HudHandlers, invited: boolean, ena = false):
   const desk = loading.querySelector('form')!;
   const nameInput = desk.querySelector<HTMLInputElement>('[name=name]')!;
   const lookInputs = [...desk.querySelectorAll<HTMLInputElement>('[name=look]')]; // 순서가 곧 Rider.look
-  let first = firstName(remembered(NAME_KEY), remembered(OLD_NAME_KEY));
+  let first = enaRide ? { name: remembered(ENA_NAME_KEY) ?? '', suggested: false } : firstName(remembered(NAME_KEY), remembered(OLD_NAME_KEY));
   nameInput.value = letters(first.name).slice(0, NAME_MAX).join('');
   lookInputs[remembered(LOOK_KEY) === '1' ? 1 : 0].checked = true;
   nameInput.oninput = () => nameInput.setCustomValidity(!nameInput.value || nameInput.value.trim() ? '' : '이름을 적어 주세요.');
   // 이름 다시 추천: 저장한 이름을 잊고 새 추천을 채운다 (그대로 타면 저장하지 않는다)
-  const again = desk.querySelector<HTMLButtonElement>('.train-name button')!;
-  again.onmousedown = (event) => event.preventDefault(); // 이름을 쓰던 중이면 키보드는 그대로
-  again.onclick = () => {
+  const again = desk.querySelector<HTMLButtonElement>('.train-name button');
+  if (again) again.onmousedown = (event) => event.preventDefault(); // 이름을 쓰던 중이면 키보드는 그대로
+  if (again) again.onclick = () => {
     try {
       localStorage.removeItem(NAME_KEY);
       localStorage.removeItem(OLD_NAME_KEY);
@@ -241,7 +243,8 @@ const room = createRoomUi(root, { invite: handlers.onInvite, fresh: handlers.onN
           if (board.disabled) return; // 사라지는 동안 두 번 눌리지 않게
           const name = nameInput.value.trim(), look = Math.max(0, lookInputs.findIndex((radio) => radio.checked));
           try {
-            if (!first.suggested || name !== first.name) localStorage.setItem(NAME_KEY, name); // 추천 이름 그대로면 다음에 새로 추천한다
+            if (enaRide) localStorage.setItem(ENA_NAME_KEY, name);
+            else if (!first.suggested || name !== first.name) localStorage.setItem(NAME_KEY, name); // 추천 이름 그대로면 다음에 새로 추천한다
             localStorage.setItem(LOOK_KEY, String(look));
           } catch { /* 기억하지 못해도 탄다 */ }
           clearInterval(destinationTimer);

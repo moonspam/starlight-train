@@ -69,7 +69,7 @@ const hud = createHud({
     const line = clean(text, CHAT_MAX);
     if (!ena || !line) return;
     hud.addChat(who.name, line, true);
-    ena.say(who.name, line);
+    ena.say(line);
   },
   onSwap: (yes) => room?.answer(yes),
   onSeat(next) {
@@ -347,7 +347,7 @@ const invited = roomCode();
 agreed = Boolean(invited);
 if (invited) void ride(invited);
 if (enaCode && !invited) { // 친구 객실에서는 아직 타지 않는다
-  ena = createEna(enaCode, outside, {
+  ena = createEna(enaCode, who.name, outside, {
     reply: (text) => hud.addChat(ENA_NAME, text, false),
     error: (kind) => {
       if (kind === 'key') forgetKey();

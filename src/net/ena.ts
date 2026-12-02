@@ -93,7 +93,7 @@ export const sleepy = (ms: number) => (ms > 3_600_000
  * 한 번에 한 번만 묻고, 기다리는 사이에 온 말은 답이 오면 이어서 묻는다.
  * 무료 한도를 다 쓰면(429) 에나가 대화 속에서 쉬겠다고 한 번 말하고, Google이 알려 준 시간 동안은 묻지 않는다.
  */
-export function createEna(key: string, scene: () => string, on: { reply(text: string): void; error(kind: 'key' | 'off'): void }) {
+export function createEna(key: string, who: string, scene: () => string, on: { reply(text: string): void; error(kind: 'key' | 'off'): void }) {
   const lines: { who: string; text: string }[] = [];
   let previous = '';
   let revision = 0;
@@ -112,7 +112,7 @@ export function createEna(key: string, scene: () => string, on: { reply(text: st
     };
     try {
       let saved: string[] = [];
-      try { saved = memories(); } catch { /* Storage may be unavailable. */ }
+      try { saved = memories(who); } catch { /* Storage may be unavailable. */ }
       const context = saved.length ? '[승객이 저장한 말] ' + JSON.stringify(saved) + '\n' : '';
       const res = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
         method: 'POST',
@@ -160,8 +160,8 @@ export function createEna(key: string, scene: () => string, on: { reply(text: st
 
   return {
     /** 누가 한 말. 에나가 답한다. */
-    say(who: string, text: string) {
-      const result = memoryCommand(text, previous);
+    say(text: string) {
+      const result = memoryCommand(who, text, previous);
       if (result) {
         if (result.forgotten) {
           revision++;
