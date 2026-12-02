@@ -73,13 +73,29 @@ export function reply(data: unknown): string {
     .trim().replace(/^에나\s*[:：]\s*/, '');
 }
 
-/** 한 번에 한 번만 묻고, 기다리는 사이에 온 말은 답이 오면 이어서 묻는다. */
-export function createEna(key: string, scene: () => string, on: { reply(text: string): void; error(kind: 'busy' | 'key' | 'off'): void }) {
+/** 무료 한도를 다 쓰고 나서 기다려야 하는 시간(ms). Google이 알려 주면 그 값, 아니면 1분. */
+export function restFor(body: string): number {
+  const seconds = Number(/"retryDelay"\s*:\s*"(\d+(?:\.\d+)?)s"/.exec(body)?.[1]);
+  return Math.max(30, Number.isFinite(seconds) ? seconds : 60) * 1000;
+}
+
+/** 쉬는 동안 에나가 하는 말 (Google에 묻지 않고 여기서 만든다). 하루 한도처럼 오래 쉬어야 하면 내일 보자고 한다. */
+export const sleepy = (ms: number) => (ms > 3_600_000
+  ? '오늘은 이야기를 너무 많이 해서 졸려… 내일 또 이야기하자. 창밖은 계속 같이 보고 있을게 🌙'
+  : '앗, 잠깐 숨 좀 돌릴게. 조금 이따 다시 이야기하자!');
+
+/**
+ * 한 번에 한 번만 묻고, 기다리는 사이에 온 말은 답이 오면 이어서 묻는다.
+ * 무료 한도를 다 쓰면(429) 에나가 대화 속에서 쉬겠다고 한 번 말하고, Google이 알려 준 시간 동안은 묻지 않는다.
+ */
+export function createEna(key: string, scene: () => string, on: { reply(text: string): void; error(kind: 'key' | 'off'): void }) {
   const lines: { who: string; text: string }[] = [];
   let busy = false, pending = false;
+  let restUntil = 0, told = false; // 쉬는 중이면 언제까지, 쉰다고 말했는가
 
   async function ask() {
     if (busy) { pending = true; return; }
+    if (Date.now() < restUntil) return; // 쉬는 중에는 묻지 않는다 (말은 쌓아 두었다가 다음에 함께 보낸다)
     busy = true;
     try {
       const res = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
@@ -94,14 +110,22 @@ export function createEna(key: string, scene: () => string, on: { reply(text: st
       const body = await res.text().catch(() => '');
       if (!res.ok) {
         console.warn('[ena]', res.status, body.slice(0, 300));
+        if (res.status === 429) {
+          const ms = restFor(body);
+          restUntil = Date.now() + ms;
+          if (!told) on.reply(sleepy(ms)); // 쉬는 동안 한 번만. 대화 기록에는 넣지 않는다 (Gemini가 한 말이 아니다)
+          told = true;
+          return;
+        }
         // 키가 틀리면 400과 함께 'API key not valid'(API_KEY_INVALID)가 온다. 요청 모양이 틀려도 400이라 글로 가른다
-        on.error(res.status === 429 ? 'busy' : /API_KEY_INVALID|API key not valid|API key expired/i.test(body) || res.status === 401 || res.status === 403 ? 'key' : 'off');
+        on.error(/API_KEY_INVALID|API key not valid|API key expired/i.test(body) || res.status === 401 || res.status === 403 ? 'key' : 'off');
         return;
       }
       let data: unknown = null;
       try { data = JSON.parse(body); } catch { /* 아래에서 빈 답으로 다룬다 */ }
       const text = clean(reply(data), TEXT);
       if (text) {
+        told = false;
         lines.push({ who: ENA_NAME, text });
         on.reply(text);
       } else {

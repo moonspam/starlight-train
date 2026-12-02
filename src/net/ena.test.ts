@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from 'vitest';
-import { enaKey, prompt, reply } from './ena';
+import { createEna, enaKey, prompt, reply, restFor, sleepy } from './ena';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -43,4 +43,35 @@ test('sends the scene and recent lines, and takes only the model text back', () 
     { type: 'model_output', content: [{ type: 'thought' }, { type: 'text', text: '에나: 안녕! ' }, { type: 'text', text: '반가워 ✨' }] }] })).toBe('안녕! 반가워 ✨');
   expect(reply({})).toBe('');
   expect(reply(null)).toBe('');
+});
+
+test('when the free quota runs out, Ena says once that she is resting and does not ask again until the wait is over', async () => {
+  vi.useFakeTimers();
+  const answers = [
+    new Response('{"error":{"code":429,"details":[{"retryDelay":"45s"}]}}', { status: 429 }),
+    new Response(JSON.stringify({ steps: [{ type: 'model_output', content: [{ type: 'text', text: '다시 왔어!' }] }] }), { status: 200 }),
+  ];
+  const fetch = vi.fn(async () => answers.shift()!);
+  vi.stubGlobal('fetch', fetch);
+  const said: string[] = [];
+  const ena = createEna('k', () => '밀밭역', { reply: (text) => said.push(text), error: () => said.push('error') });
+  ena.say('노을', '안녕');
+  await vi.waitFor(() => expect(said).toEqual([sleepy(45_000)]));
+  ena.say('노을', '자?');
+  ena.say('노을', '일어나');
+  await Promise.resolve();
+  expect(fetch).toHaveBeenCalledTimes(1); // 쉬는 동안은 묻지 않고, 졸린 말도 되풀이하지 않는다
+  vi.advanceTimersByTime(46_000);
+  ena.say('노을', '이제 괜찮아?');
+  await vi.waitFor(() => expect(said.at(-1)).toBe('다시 왔어!'));
+  expect(JSON.parse((fetch.mock.calls[1] as unknown as [string, { body: string }])[1].body).input).toContain('노을: 자?'); // 쉬는 동안 한 말도 함께 보낸다
+  vi.useRealTimers();
+});
+
+test('reads how long to rest, and tells a long rest from a short one', () => {
+  expect(restFor('{"retryDelay": "12.5s"}')).toBe(30_000); // 너무 짧으면 30초는 쉰다
+  expect(restFor('{"retryDelay":"90s"}')).toBe(90_000);
+  expect(restFor('quota exceeded')).toBe(60_000);
+  expect(sleepy(60_000)).toContain('조금 이따');
+  expect(sleepy(5 * 3_600_000)).toContain('내일');
 });

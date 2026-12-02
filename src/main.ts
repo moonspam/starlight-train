@@ -351,7 +351,7 @@ if (enaCode && !invited) { // 친구 객실에서는 아직 타지 않는다
     reply: (text) => hud.addChat(ENA_NAME, text, false),
     error: (kind) => {
       if (kind === 'key') forgetKey();
-      hud.note({ busy: '에나가 오늘 이야기를 많이 해서 쉬고 있어요. 조금 뒤에 다시 말 걸어 주세요.', key: 'Gemini 키가 맞지 않아서 지웠어요. 새로 고치면 다시 물어볼게요.', off: '에나에게 말이 닿지 않았어요.' }[kind], 8000);
+      hud.note({ key: 'Gemini 키가 맞지 않아서 지웠어요. 새로 고치면 다시 물어볼게요.', off: '에나에게 말이 닿지 않았어요.' }[kind], 8000);
     },
   });
   alone();
