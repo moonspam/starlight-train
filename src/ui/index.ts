@@ -9,6 +9,7 @@ import { NAME_MAX } from '../net/riders';
 import { letters } from '../net/filter';
 import { firstName, suggest } from './names';
 import { createRoomUi, ENA_NOTICE, ROOM_NOTICE } from './room';
+import { createGuide } from './guide';
 import './hud.css';
 
 export const stationNames: Record<StationId, string> = {
@@ -37,6 +38,7 @@ export function createHud(handlers: HudHandlers, invited: boolean, ena = false):
   root.className = 'train-hud';
   root.innerHTML = `
     <section class="train-loading" aria-label="승차권">
+      <button type="button" class="train-guide-open">${icon('M5 4.5h11a3 3 0 0 1 3 3V20H8a3 3 0 0 1-3-3zM5 17a3 3 0 0 1 3-3h11M9 8.5h6M9 11h4')}설명서</button>
       <div class="train-ticket">
         <div class="train-ticket-face">
           <p class="train-ticket-kind">승차권</p>
@@ -74,6 +76,7 @@ export function createHud(handlers: HudHandlers, invited: boolean, ena = false):
       <footer class="train-credit">
         ${invited ? `<p>${ROOM_NOTICE}</p>` : ''}
         ${ena ? `<p>${ENA_NOTICE}</p>` : ''}
+        <div class="train-credit-row">
         <details>
           <summary>고양이 모델 · DreamNoms · CC BY 4.0</summary>
           <p>Somali Cat Animated ver 1.2 © DreamNoms (수정함)<br>털 무늬 대신 별빛으로 칠하고, 눈을 그리지 않고, 꼬리를 짧은 방울 꼬리로 바꿨어요. 초록 모자와 별 배지, 뛰기와 도장 찍기, 앞발 핥기 동작을 더하고 바닥 판을 뺐어요.<br>
@@ -82,6 +85,8 @@ export function createHud(handlers: HudHandlers, invited: boolean, ena = false):
             <a href="https://creativecommons.org/licenses/by/4.0/deed.ko" target="_blank" rel="noopener noreferrer">CC BY 4.0</a> ·
             <a href="https://github.com/moonspam/starlight-train/blob/main/docs/CREDITS.md" target="_blank" rel="noopener noreferrer">모든 출처</a></p>
         </details>
+        <a class="train-credit-link" href="https://github.com/moonspam/starlight-train" target="_blank" rel="noopener noreferrer">GitHub</a>
+        </div>
       </footer>
     </section>
     <nav aria-label="열차 둘러보기" class="train-controls" hidden>
@@ -162,7 +167,8 @@ export function createHud(handlers: HudHandlers, invited: boolean, ena = false):
   const controls = root.querySelector('nav')!;
   const [draw, outside, terrace, ambientEntry, back, shutter] = controls.querySelectorAll('button');
   const ambient = createAmbient(root, handlers.onAmbient);
-  const room = createRoomUi(root, { invite: handlers.onInvite, fresh: handlers.onNewRoom, say: handlers.onSay, seat: handlers.onSeat, swap: handlers.onSwap });
+  root.querySelector<HTMLButtonElement>('.train-guide-open')!.onclick = createGuide(root);
+const room = createRoomUi(root, { invite: handlers.onInvite, fresh: handlers.onNewRoom, say: handlers.onSay, seat: handlers.onSeat, swap: handlers.onSwap });
   let lastMode: CameraMode | null = null;
   let focusBeforeTransition: HTMLElement | undefined;
   const flash = root.querySelector('.train-flash')!;

@@ -271,6 +271,23 @@
 .train-credit details[open] summary { margin-bottom: 4px; }
 .train-credit a { color: inherit; }
 
+/* 출처 펼치기와 GitHub 링크를 한 줄에. 출처를 펼치면 펼친 글이 한 줄을 다 쓰고 링크는 그 아래로 */
+.train-credit-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: flex-start; justify-content: center; }
+.train-credit-row details[open] { flex-basis: 100%; }
+.train-credit .train-credit-link { padding: 4px 8px; border-radius: 6px; background: #100d1bbf; color: #e6d8c4; text-decoration: none; }
+
+/* 첫 화면 오른쪽 위: 설명서 (탑승하면 이 자리에 자리·친구 초대가 온다) */
+.train-guide-open {
+  position: absolute;
+  z-index: 1; /* 준비하는 동안 덮는 막(::before) 위 */
+  top: max(16px, env(safe-area-inset-top));
+  right: max(16px, env(safe-area-inset-right));
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+}
+.train-credit .train-credit-link:hover { text-decoration: underline; }
+
 /* 넓은 화면, 그리고 눕힌 작은 휴대폰 (세로로 쌓으면 열차가 다 가린다) */
 @media (min-width: 640px), (min-width: 520px) and (max-height: 479px) {
   .train-ticket {
@@ -322,7 +339,7 @@
 }
 
 /* 이름을 쓰는 동안: 키보드 위의 좁은 자리에 이름, 모습, 탑승하기만 남긴다 */
-[data-keyboard] :is(.train-ticket-face, [data-ready] .train-loading-status, .train-credit details) { display: none; }
+[data-keyboard] :is(.train-ticket-face, [data-ready] .train-loading-status, .train-credit-row, .train-guide-open) { display: none; }
 [data-keyboard] .train-loading { padding-block: max(8px, env(safe-area-inset-top)) 8px; }
 [data-keyboard] .train-ticket { grid-template-columns: minmax(0, 1fr); max-width: 560px; }
 [data-keyboard] .train-ticket-desk { border: 0; }
@@ -882,3 +899,43 @@
 }
 
 .train-share-error { max-width: 24ch; margin: 10px auto 0; font-size: 0.85rem; }
+
+/* 설명서: 낡은 양피지 한 장. 가장자리가 그을린 크림색 종이에 갈색 먹 글씨 */
+.train-guide {
+  box-sizing: border-box;
+  width: min(560px, calc(100vw - 24px));
+  max-height: min(88dvh, 820px);
+  padding: 0;
+  border: 0;
+  border-radius: 6px 10px 8px 12px / 10px 6px 12px 8px;
+  background:
+    radial-gradient(ellipse at 50% 40%, #0000 55%, #8a5a2433 100%),
+    radial-gradient(circle at 12% 18%, #b07a3a1f 0 7%, #0000 14%),
+    radial-gradient(circle at 86% 74%, #b07a3a24 0 6%, #0000 13%),
+    radial-gradient(circle at 70% 12%, #b07a3a14 0 5%, #0000 11%),
+    linear-gradient(170deg, #f6ead0, #ecd9b0 55%, #e3c993);
+  box-shadow: inset 0 0 0 1px #a8793f55, inset 0 0 38px #7a4a1866, 0 18px 50px #0c081acc;
+  color: #3d2814;
+  font-family: "Pretendard Variable", Pretendard, system-ui, sans-serif;
+  pointer-events: auto;
+}
+.train-guide::backdrop { background: #100d1bc4; }
+.train-guide form { max-height: inherit; overflow-y: auto; overscroll-behavior: contain; padding: 26px 28px 18px; box-sizing: border-box; scrollbar-width: thin; scrollbar-color: #8a5a2488 transparent; }
+.train-guide header { text-align: center; padding-bottom: 12px; margin-bottom: 6px; border-bottom: 1px solid #8a5a2455; }
+.train-guide-kind { margin: 0; color: #8a5a24; font-size: 0.72rem; font-weight: 700; letter-spacing: 0.3em; }
+.train-guide h2 { margin: 4px 0 0; font-size: 1.5rem; letter-spacing: 0.04em; }
+.train-guide h2:focus-visible { outline: none; } /* 열 때 초점만 받는 제목 */
+.train-guide h3 { margin: 18px 0 8px; color: #5b3a1a; font-size: 1.02rem; }
+.train-guide h3::before { content: '✦ '; color: #b0812f; }
+.train-guide p, .train-guide li { font-size: 0.88rem; line-height: 1.62; word-break: keep-all; }
+.train-guide p { margin: 6px 0; }
+.train-guide ol, .train-guide ul { margin: 6px 0; padding-left: 1.3em; }
+.train-guide li { margin: 3px 0; }
+.train-guide li::marker { color: #8a5a24; }
+.train-guide b { color: #2c1b0b; }
+.train-guide a { color: #7a3f10; text-underline-offset: 2px; }
+.train-guide-note { padding: 8px 10px; border-left: 3px solid #b0812f88; background: #b0812f14; color: #5b3a1a; font-size: 0.82rem !important; }
+.train-guide footer { display: flex; justify-content: center; margin-top: 16px; padding-top: 12px; border-top: 1px solid #8a5a2455; }
+.train-guide footer button { min-width: 120px; border-color: #7a4a18; background: #4a2f15; color: #f6ead0; }
+.train-guide :focus-visible { outline-color: #7a3f10; }
+
