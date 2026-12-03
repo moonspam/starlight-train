@@ -6,6 +6,7 @@ import { outdoorFog, skyMaterial, type SkyTextures } from '../../shaders/sky';
 import { noInk, rgb } from '../../shaders/toon';
 import { LOOP, quality, setQuality as setEnvQuality } from '../env';
 import { disposeTree } from '../loader';
+import { receiveTrainShadow } from '../trainLighting';
 import { boxes, farTrack, hillRing, loadTextures, nearBands } from './common';
 
 const GROUND = -1.06;
@@ -83,7 +84,7 @@ export function createFlowerGarden(): StationScene {
     const blades = texture(turf, travelled.div(GRASS_TILE)).rgb;
     grass.colorNode = outdoorFog(mix(vec3(blades.dot(vec3(.3, .6, .1))), blades, .78).mul(TURF_TINT).mul(meadow.mul(.1).add(.95))
       .mul(daylight).add(warm.mul(.35)));
-    const ground = new THREE.Mesh(new THREE.PlaneGeometry(4700, 4700), grass);
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(4700, 4700), receiveTrainShadow(grass));
     ground.rotation.x = -Math.PI / 2;
     ground.position.y = GROUND;
     root.add(ground);
@@ -92,11 +93,11 @@ export function createFlowerGarden(): StationScene {
     root.add(hillRing(hills, { radius: 1700, groundY: GROUND, light: daylight, haze: .16, fog: .00017 }));
 
     const box = boxes();
-    const gravel = painted(0x66635b);
+    const gravel = receiveTrainShadow(painted(0x66635b));
     const steel = painted(0xa4a7a7);
     const wood = painted(0x654937, .48);
     const stone = painted(0x998a72, .42);
-    const paving = painted(0xb5a68c, .42);
+    const paving = receiveTrainShadow(painted(0xb5a68c, .42));
     const foliage = painted(0x406744, .09);
     box(root, gravel, 0, -1.05, 0, 2.8, .12, 4500);
     for (const x of [-.72, .72]) box(root, steel, x, -.86, 0, .07, .10, 4500);

@@ -1,11 +1,11 @@
 // 객실: 내부(glb + AO), 열차 외관·기관차, 창유리(김·빗방울), 창 그림 → 별자리, 밖에서 보기·테라스 카메라 연출.
 // 큰 창(-z)이 열차 맨 뒤, 진행 방향 +z. 좌석 시점 카메라 = 승객의 눈 (승객은 그리지 않는다).
 import * as THREE from 'three/webgpu';
-import { abs, float, mix, normalWorld, positionWorld, smoothstep, texture, uniform, uv } from 'three/tsl';
+import { abs, float, lights, max, mix, mx_noise_float, normalMap, output, positionWorld, smoothstep, texture, uniform, uv, vec2, vec3 } from 'three/tsl';
 import type { Cabin, CameraMode, Quality, Stroke, WorldState } from '../types';
 import { U } from '../shaders/env';
 import { fogMode, fogRegrow, frostedDoor, glassMaterial, raindropMaterial } from '../shaders/glass';
-import { glow, inkPx, rgb, setToonLow, toon } from '../shaders/toon';
+import { glow, inkPx, noInk, rgb, setToonLow, toon } from '../shaders/toon';
 import { splitAcrossDoor } from './doorway';
 import { cameraEffects, env, LOOP, quality as Q, setQuality as setEnvQuality, shared, updateEnv } from './env';
 import { disposeTree, gltfLoader, lampsOf, loadTexture, releaseDraco, texUrl, useDraco } from './loader';
@@ -23,6 +23,8 @@ import glowUrl from '../../assets/textures/fx/glow-soft.png';
 import smallUrl from '../../assets/textures/fx/sparkle-small.png';
 import { dust, makeSlot, MAX_STARS, meshesOf, rainStreaks, roundedRect, sampleTrip, type Slot, SPRITE_LAYER, sunBeams } from './cabinParts';
 import { createStardust, type Stardust } from './stardust';
+import { outdoorFog } from '../shaders/sky';
+import { disposeTrainShadow, TrainMaterial, trainSun, updateTrainSun } from './trainLighting';
 
 // 내 자리 = 부스 A 창가 (glb의 seat-0 노드로 덮어쓴다). 처음 시선은 창 쪽 대각선.
 const SEAT_POS = new THREE.Vector3(-1.08, 1.2, 0.66);
@@ -139,6 +141,7 @@ export function createCabin(): Cabin {
     pbrTex(`${prefix}-roughness`, false),
   ]);
   const pbrMats = new Set<THREE.MeshBasicNodeMaterial>();
+  let updateExteriorLights: (() => void) | undefined;
   const spriteMRT = new Map<THREE.NodeMaterial, THREE.NodeMaterial["mrtNode"]>();
   const sunlight = new THREE.Group();
   let plume: Stardust | undefined;
@@ -560,60 +563,89 @@ export function createCabin(): Cabin {
       gltfLoader.loadAsync(trainUrl), loadLightmap(trainAoUrl),
       loadPbr('train-body'), loadPbr('brass'), loadPbr('iron'), loadPbr('roof'), loadPbr('wood-floor'),
     ]);
-    const P = positionWorld, Nw = normalWorld;
-    const tex = (t: THREE.Texture, meters: number) => texture(t, uv().div(meters)).rgb;
-    const texR = (t: THREE.Texture, meters: number) => texture(t, uv().div(meters)).r;
-    // 초록 판재: 0.55m 반복 안에 0.11m 간격 세로 홈 5개가 들어 있으며, 기존 상하 톤 변화·처마 그늘을 유지한다
-    const underEave = smoothstep(2.1, 2.55, P.y).mul(smoothstep(3.3, 2.9, abs(P.z)));
-    const bodyShade = mix(float(0.72), float(1.18), smoothstep(-0.3, 1.8, P.y)).mul(float(1).sub(underEave.mul(0.27)));
-    const plank = tex(body, 0.55).mul(bodyShade);
-    const roofBase = mix(rgb(0x222937), rgb(0x515b6b), smoothstep(0.2, 1, Nw.y));
-    const o = { lamps: lampsOf(gltf.scene), ao: ao.r, outdoor: true, continuous: true }; // 테라스 등불이 데크·뒷벽을 비춘다
-    const winGlow = glow(0xffc070, 3);
-    winGlow.colorNode = rgb(0xffc070).mul(U.lamp.mul(2.6).add(0.4));
-    const head = glow(0xfff0c8, 6);
-    const mats: Record<string, THREE.Material> = {
-      body: toon({
-        ...o, albedo: plank,
-        normal: tex(bodyN, 0.55), normalScale: 0.85, roughness: texR(bodyR, 0.55), gloss: 0.22, shininess: 28,
-      }),
-      brass: toon({
-        ...o, albedo: mix(rgb(0xc9a04e), tex(brass, 0.3), 0.25),
-        normal: tex(brassN, 0.3), normalScale: 0.65, roughness: texR(brassR, 0.3),
-        gloss: 1.0, shininess: 26, glossColor: rgb(0xfff2cc), rim: 0.2,
-      }),
-      roof: toon({
-        ...o, albedo: mix(roofBase, tex(roof, 1.0).mul(1.36), 0.25),
-        normal: tex(roofN, 1.0), normalScale: 0.65, roughness: texR(roofR, 1.0),
-        gloss: 0.08, shininess: 18, glossColor: rgb(0xc8d4e8),
-      }),
-      iron: toon({
-        ...o, albedo: mix(rgb(0x1c1c22), tex(iron, 0.5).mul(0.33), 0.25),
-        normal: tex(ironN, 0.5), normalScale: 0.75, roughness: texR(ironR, 0.5),
-        gloss: 0.42, shininess: 30, glossColor: rgb(0x8fa0c0),
-      }),
-      wheel: toon({ ...o, albedo: rgb(0x2a1e1a), gloss: 0.3 }),
-      coal: toon({ ...o, albedo: rgb(0x111114) }),
-      window: winGlow,
-      headlamp: head,
-      deck: toon({
-        ...o, albedo: mix(rgb(0x6b4630), tex(floor, 1.0).mul(2.2), 0.65),
-        normal: tex(floorN, 1.0), normalScale: 0.85, roughness: texR(floorR, 1.0), gloss: 0.14, shininess: 20,
-      }),
-      railing: toon({
-        ...o, albedo: mix(rgb(0xa18243), tex(brass, 0.3).mul(0.8), 0.2),
-        normal: tex(brassN, 0.3), normalScale: 0.5, roughness: texR(brassR, 0.3), gloss: 0.28, shininess: 18,
-      }),
-      lantern: (() => { const g = glow(0xffc77a, 5); g.colorNode = rgb(0xffc77a).mul(U.lamp.mul(4.5).add(1.2)); return g; })(),
+    const moon = new THREE.DirectionalLight(0xbacaff);
+    const terraces = lampsOf(gltf.scene).map(({ pos, range, power }) => {
+      const lamp = new THREE.PointLight(0xffbf79, 0, range);
+      lamp.position.copy(pos);
+      return { lamp, power };
+    });
+    const head = new THREE.SpotLight(0xffe3ba, 0, 18, Math.PI / 8, 0.55);
+    const exteriorLights = lights([trainSun, moon, head, ...terraces.map(({ lamp }) => lamp)]);
+    root.add(trainSun, trainSun.target, moon, moon.target, head, head.target, ...terraces.map(({ lamp }) => lamp));
+    updateExteriorLights = () => {
+      updateTrainSun(Q.value, cameraEffects.outside);
+      const dir = U.moonDir.value;
+      moon.position.copy(dir);
+      moon.intensity = Math.max(dir.y, 0) * U.moonIllum.value * (1 - U.day.value) * (1 - U.cloud.value * 0.8) * 0.85;
+      for (const { lamp, power } of terraces) lamp.intensity = power * U.lamp.value * 11;
+      head.intensity = 7 + U.lamp.value * 48;
     };
-    for (const m of Object.values(mats)) if (m instanceof THREE.MeshBasicNodeMaterial) pbrMats.add(m);
+
     const chimney = new THREE.Vector3(0, 3, 12.6);
     gltf.scene.updateMatrixWorld(true);
     gltf.scene.getObjectByName('P_chimney')?.getWorldPosition(chimney);
+    const P = positionWorld;
+    const speckle = mx_noise_float(P.mul(7)).mul(0.5).add(0.5);
+    const grime = speckle.mul(mix(0.6, 1, ao.r.oneMinus()));
+    const dust = smoothstep(0.45, -0.65, P.y).mul(grime);
+    const soot = smoothstep(2.2, 0.3, P.sub(vec3(chimney.x, chimney.y - 0.7, chimney.z)).length()).mul(grime);
+    const dirt = (color: THREE.Node<'vec3'>, amount: THREE.Node<'float'>, tint: number) =>
+      mix(color, rgb(tint), amount);
+    const standard = (
+      color: THREE.Node<'vec3'>, rough: THREE.Node<'float'>, metalness: number,
+      normal?: ReturnType<typeof normalMap>,
+    ) => {
+      const m = new TrainMaterial({ metalness });
+      m.lightsNode = exteriorLights;
+      m.colorNode = color;
+      m.aoNode = ao.r;
+      m.roughnessNode = max(rough, 0.27);
+      if (normal) m.normalNode = normal;
+      return noInk(m, outdoorFog(output.rgb));
+    };
+    const tex = (t: THREE.Texture, meters: number) => texture(t, uv().div(meters));
+    const bump = (t: THREE.Texture, meters: number, scale: number) => normalMap(tex(t, meters).rgb, vec2(scale));
+    // 맑은 날에도 판재·검댕·금속의 채도를 배경의 손그림에 맞춘다.
+    const plank = tex(body, 0.55).rgb.mul(rgb(0xe1ded0));
+    const brassColor = mix(rgb(0xb7a477), tex(brass, 0.3).rgb, 0.28);
+    const ironColor = mix(rgb(0x77757a), tex(iron, 0.5).rgb, 0.32);
+    const winGlow = noInk(glow(0xffc070, 3));
+    winGlow.colorNode = rgb(0xffc070).mul(U.lamp.mul(2.6).add(0.4));
+    const lantern = noInk(glow(0xffc77a, 5));
+    lantern.colorNode = rgb(0xffc77a).mul(U.lamp.mul(4.5).add(1.2));
+    const mats: Record<string, THREE.NodeMaterial> = {
+      body: standard(dirt(plank, dust.mul(0.26).add(soot.mul(0.19)), 0x75685a),
+        tex(bodyR, 0.55).r.mul(0.75).add(dust.mul(0.16)), 0, bump(bodyN, 0.55, 0.44)),
+      brass: standard(dirt(brassColor, soot.mul(0.45), 0x514539),
+        tex(brassR, 0.3).r.mul(0.82).add(soot.mul(0.22)), 1, bump(brassN, 0.3, 0.33)),
+      roof: standard(dirt(tex(roof, 1).rgb.mul(1.25), grime.mul(0.14).add(soot.mul(0.3)), 0x211e1d),
+        tex(roofR, 1).r, 0, bump(roofN, 1, 0.35)),
+      iron: standard(dirt(ironColor, dust.mul(0.28).add(soot.mul(0.24)), 0x57473c),
+        tex(ironR, 0.5).r.mul(0.84).add(dust.mul(0.15)), 1, bump(ironN, 0.5, 0.45)),
+      wheel: standard(dirt(ironColor.mul(0.68), dust.mul(0.5), 0x695641),
+        tex(ironR, 0.5).r.mul(0.8).add(dust.mul(0.24)), 1, bump(ironN, 0.5, 0.38)),
+      coal: standard(rgb(0x252321), float(0.91), 0),
+      deck: standard(tex(floor, 1).rgb.mul(rgb(0xe7cfb5)), tex(floorR, 1).r, 0, bump(floorN, 1, 0.5)),
+      railing: standard(brassColor.mul(0.87), tex(brassR, 0.3).r.mul(0.86), 1, bump(brassN, 0.3, 0.32)),
+      window: winGlow,
+      headlamp: noInk(glow(0xfff0c8, 6)),
+      lantern,
+    };
     for (const ob of meshesOf(gltf.scene)) {
       ensureTangents(ob.geometry);
       const old = ob.material as THREE.Material;
       ob.material = mats[old.name] ?? mats.body;
+      if (ob.material instanceof TrainMaterial) {
+        ob.receiveShadow = true;
+        // 흔들리는 랜턴은 정적인 차체 그림자에서 제외한다.
+        ob.castShadow = !ob.parent?.name.startsWith('sway_');
+      }
+      if (old.name === 'headlamp') {
+        const bounds = new THREE.Box3().setFromObject(ob);
+        bounds.getCenter(head.position);
+        head.position.z = bounds.max.z + 0.03;
+        head.target.position.copy(head.position).add(new THREE.Vector3(0, -0.23, 1));
+      }
       old.dispose();
     }
     gltf.scene.traverse((ob) => { if (ob.name.startsWith('sway_')) lanterns.push(ob); });
@@ -810,6 +842,7 @@ export function createCabin(): Cabin {
       cameraEffects.cloud = THREE.MathUtils.clamp(state.transition || 0, 0, 1);
       cameraEffects.outside = mode === 'exterior' || mode === 'terrace';
       cameraEffects.fade = 0;
+      updateExteriorLights?.();
       inkPx.value = (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))) / canvas!.clientHeight;
       fogMode.value += ((mode === 'window' ? 1 : 0.22) - fogMode.value) * Math.min(dt * 2, 1);
       updateFog(dt);
@@ -1094,6 +1127,7 @@ export function createCabin(): Cabin {
       canvas?.removeEventListener('pointerup', up);
       canvas?.removeEventListener('pointercancel', up);
       plume?.dispose();
+      disposeTrainShadow();
       disposeTree(root); // 객실·외관·유리·별자리 칸·빛가루 등 지오메트리·재질
       owned.forEach((t) => t.dispose());
       owned.clear();

@@ -10,6 +10,7 @@ import { outdoorFog, skyMaterial } from '../../shaders/sky';
 import { farTies, rgb, toon } from '../../shaders/toon';
 import { LOOP, quality as currentQuality, setQuality as setEnvQuality, shared } from '../env';
 import { disposeTree, gltfLoader, loadTexture, releaseDraco, texUrl, useDraco } from '../loader';
+import { receiveTrainShadow } from '../trainLighting';
 import bridgeUrl from './cloudViaduct.glb?url';
 import lighthouseUrl from './cloudLighthouse.glb?url';
 
@@ -151,7 +152,7 @@ export function createCloudSea(): StationScene {
   bow.position.set(-94, -46, -16);
   bow.rotation.y = 1.06;
   const { bolt, flash } = createBolt();
-  const wood = toon({ albedo: rgb(0x493a30), outdoor: true, lamps: [] });
+  const wood = receiveTrainShadow(toon({ albedo: rgb(0x493a30), outdoor: true, lamps: [] }));
   wood.positionNode = trackPosition(SLEEPER_GAP);
   const sleeperGeometry = new THREE.BoxGeometry(2.4, .09, .23).translate(0, RAIL_Y - .15, 0);
   const sleepers = trackMesh(sleeperGeometry, wood, 2400, SLEEPER_GAP);
@@ -249,7 +250,7 @@ export function createCloudSea(): StationScene {
         const palette: Record<string, number> = {
           stone: 0xa3917c, trim: 0xbfa37e, rock: 0x7c5a43, moss: 0x637644, roof: 0x75483e, wood: 0x503429,
         };
-        const stone = toon({ albedo: texture(viaduct, uv().mul(.44)).rgb, outdoor: true, lamps: [] });
+        const stone = receiveTrainShadow(toon({ albedo: texture(viaduct, uv().mul(.44)).rgb, outdoor: true, lamps: [] }));
         const trim = toon({ albedo: rgb(palette.trim), outdoor: true, lamps: [] });
         stone.positionNode = trim.positionNode = trackPosition(SPAN);
         bridge.value.scene.traverse((o) => {
@@ -267,7 +268,8 @@ export function createCloudSea(): StationScene {
             const slopeLight = smoothstep(0, 1, normalWorld.y);
             albedo = mix(rgb(0x503039), rgb(0x9e6150), slopeLight);
           }
-          stopMats.set(name, toon({ albedo, outdoor: true, lamps: [] }));
+          const material = toon({ albedo, outdoor: true, lamps: [] });
+          stopMats.set(name, name === 'wood' ? receiveTrainShadow(material) : material);
         }
         const lamp = new THREE.MeshBasicNodeMaterial();
         const glassLight = mix(rgb(0xe4aa68), rgb(0xffe0aa), fract(positionLocal.y.mul(.18)));

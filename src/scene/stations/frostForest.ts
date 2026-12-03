@@ -7,6 +7,7 @@ import { outdoorFog, skyMaterial, type SkyTextures } from '../../shaders/sky';
 import { rgb, toon } from '../../shaders/toon';
 import { LOOP, quality, setQuality as setEnvQuality } from '../env';
 import { disposeTree } from '../loader';
+import { receiveTrainShadow } from '../trainLighting';
 import { boxes, farTrack, hillRing, loadTextures, nearBands } from './common';
 
 const SNOW_Y = -1.08;
@@ -82,7 +83,7 @@ export function createFrostForest(): StationScene {
       smoothstep(3.6, 0.1, positionWorld.xz.sub(vec2(x, lampZ.add(z + SHELTER_Z))).length()).pow(2));
     const warm = rgb(0xff9d39).mul(a.add(b).add(c)).mul(U.lamp).mul(1.6);
     snow.colorNode = outdoorFog(texture(drift, travelled.div(SNOW_TILE)).rgb.mul(1.05).mul(daylight).mul(terrain.mul(0.07).add(0.97)).add(warm));
-    const ground = new THREE.Mesh(new THREE.PlaneGeometry(4600, 4600), snow);
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(4600, 4600), receiveTrainShadow(snow));
     ground.rotation.x = -Math.PI / 2;
     ground.position.y = SNOW_Y;
     root.add(ground);
@@ -160,7 +161,7 @@ export function createFrostForest(): StationScene {
     box(stop, beam, -4.35, -0.76, 3.5, 4.6, 0.64, 22);
     const deck = new THREE.MeshBasicNodeMaterial();
     deck.colorNode = outdoorFog(rgb(0x8a624d).mul(daylight).add(warm.mul(0.55)));
-    const planks = new THREE.InstancedMesh(new THREE.BoxGeometry(4.63, 0.13, 0.263), deck, 80);
+    const planks = new THREE.InstancedMesh(new THREE.BoxGeometry(4.63, 0.13, 0.263), receiveTrainShadow(deck), 80);
     for (let i = 0; i < planks.count; i++) {
       planks.setMatrixAt(i, poseMatrix.makeTranslation(-4.35, -0.39, -7.3625 + i * 0.275));
     }

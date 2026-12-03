@@ -6,6 +6,7 @@ import { outdoorFog, skyMaterial } from '../../shaders/sky';
 import { noInk, rgb, toon } from '../../shaders/toon';
 import { LOOP, quality, setQuality as setEnvQuality } from '../env';
 import { disposeTree, gltfLoader, lampsOf, loadTexture, releaseDraco, texUrl, useDraco } from '../loader';
+import { receiveTrainShadow } from '../trainLighting';
 import { boxes, farTrack, hillRing, nearBands } from './common';
 import stationUrl from './wheatStation.glb?url';
 import { FONT, fontReady } from '../../font';
@@ -133,7 +134,7 @@ export function createWheat(): StationScene {
     const gold = mix(rgb(0xb98a40), rgb(0xf2d088), swath);
     const earth = new THREE.MeshBasicNodeMaterial();
     earth.colorNode = outdoorFog(gold.mul(light).mul(wave.mul(.035).add(.95)), HAZE);
-    const ground = new THREE.Mesh(new THREE.PlaneGeometry(4600, 4600), earth);
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(4600, 4600), receiveTrainShadow(earth));
     ground.rotation.x = -Math.PI / 2;
     ground.position.y = GROUND;
     root.add(ground);
@@ -222,7 +223,7 @@ export function createWheat(): StationScene {
     const stationMats = new Map<string, THREE.Material>();
 
     const woodAlbedo = texture(woodPanel, uv().mul(vec2(1.2, 0.4))).rgb.mul(rgb(0xb58862));
-    stationMats.set('wood', toon({ albedo: woodAlbedo, outdoor: true, lamps, lampsZ: stopZ }));
+    stationMats.set('wood', receiveTrainShadow(toon({ albedo: woodAlbedo, outdoor: true, lamps, lampsZ: stopZ })));
 
     const darkWoodAlbedo = texture(woodPanel, uv().mul(vec2(0.8, 0.3))).rgb.mul(rgb(0x523624));
     stationMats.set('dark_wood', toon({ albedo: darkWoodAlbedo, outdoor: true, lamps, lampsZ: stopZ }));
@@ -267,7 +268,7 @@ export function createWheat(): StationScene {
     // 선로 자갈 도상, 레일, 침목
     const timber = (color: number) => toon({ albedo: rgb(color), lamps, lampsZ: stopZ, outdoor: true });
     const box = boxes();
-    box(root, timber(0x6e6050), 0, -1.09, 0, 3.3, 0.09, 4500);
+    box(root, receiveTrainShadow(timber(0x6e6050)), 0, -1.09, 0, 3.3, 0.09, 4500);
     const railMetal = timber(0x979190);
     for (const x of [-0.72, 0.72]) box(root, railMetal, x, -0.89, 0, 0.07, 0.12, 4500);
     const tie = timber(0x472c25);

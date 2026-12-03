@@ -194,8 +194,8 @@ export function glow(hex: number, strength: number) {
  * 잎·풀 카드용: 색 버퍼 알파에 큰 음수를 써서 후처리 먹선이 알파 가장자리를 따라 낙서처럼 긋지 않게 한다 (post.ts의 solid).
  * 법선 버퍼는 창유리가 덮어써서 객실 안에서는 표시가 남지 않는다. 알파는 유리·햇빛 줄기를 지나며 섞여도 음수로 남는다.
  */
-export function noInk<T extends THREE.NodeMaterial>(m: T): T {
-  m.outputNode = vec4(output.rgb, -100);
+export function noInk<T extends THREE.NodeMaterial>(m: T, color = output.rgb): T {
+  m.outputNode = vec4(color, -100);
   return m;
 }
 

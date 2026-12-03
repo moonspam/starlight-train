@@ -229,6 +229,7 @@ async function ride(code: string) {
 const forceWebGL = new URLSearchParams(location.search).has('webgl');
 // 최종 출력은 후처리 풀스크린 패스 하나라 기본 MSAA는 대역폭 낭비 (안티에일리어싱은 후처리 FXAA가 맡는다)
 const renderer = new THREE.WebGPURenderer({ antialias: false, forceWebGL }); // WebGPU 미지원 시 WebGL2로 자동 대체
+renderer.shadowMap.enabled = true;
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.setSize(innerWidth, innerHeight, false); // 캔버스 CSS 크기는 index.html의 100%가 맡는다 (인라인 px를 쓰면 회전 후 화면과 사진 비율이 어긋남)
 document.body.appendChild(renderer.domElement);

@@ -9,6 +9,7 @@ import { glow, rgb, toon } from '../../shaders/toon';
 import { createWater } from '../../shaders/water';
 import { LOOP, quality as Q, setQuality as setEnvQuality, shared } from '../env';
 import { disposeTree, gltfLoader, lampsOf, releaseDraco, useDraco } from '../loader';
+import { receiveTrainShadow } from '../trainLighting';
 import { farTrack, loadTextures, ridge } from './common';
 import stationUrl from '../station.glb?url';
 
@@ -150,7 +151,7 @@ export function createMirrorLake(): StationScene {
       rail.position.set(x, RAIL_TOP - 0.06, 0);
       track.add(rail);
     }
-    const wood = toon({ albedo: rgb(0x3a2a20), lamps: [], outdoor: true });
+    const wood = receiveTrainShadow(toon({ albedo: rgb(0x3a2a20), lamps: [], outdoor: true }));
     const N = 2400, gap = 0.75; // 원근에서 침목 간격이 1px 아래로 줄어들 때까지 양쪽에 배치
     const sl = new THREE.InstancedMesh(new THREE.BoxGeometry(2.3, 0.08, 0.22), wood, N);
     const mtx = new THREE.Matrix4();
@@ -176,7 +177,7 @@ export function createMirrorLake(): StationScene {
     const lantern = glow(0xffc77a, 5);
     lantern.colorNode = outdoorFog(rgb(0xffc77a).mul(U.lamp.mul(5).add(0.4)), 0.0012);
     const mats: Record<string, THREE.Material> = {
-      deck: toon({ ...base, albedo: rgb(0x6b4630) }),
+      deck: receiveTrainShadow(toon({ ...base, albedo: rgb(0x6b4630) })),
       iron: toon({ ...base, albedo: rgb(0xe8dcc0), gloss: 0.15 }),
       brass: toon({ ...base, albedo: rgb(0xc9a04e), gloss: 0.9, shininess: 28, glossColor: rgb(0xfff2cc) }),
       pile: toon({ ...base, albedo: rgb(0x2a2420) }),

@@ -1,0 +1,97 @@
+import * as THREE from 'three/webgpu';
+import {
+  abs, dot, float, Fn, If, max, mix, normalWorld, positionWorld, reflectVector, roughness, shadow, smoothstep, uniform, vec3,
+} from 'three/tsl';
+import { U } from '../shaders/env';
+import { sunAmount } from '../shaders/toon';
+import type { Quality } from '../types';
+
+type RGB = THREE.Node<'vec3'>;
+
+export const trainSun = new THREE.DirectionalLight();
+const center = new THREE.Vector3(0, 0, 4.5);
+trainSun.target.position.copy(center);
+trainSun.castShadow = true;
+trainSun.shadow.mapSize.set(1024, 1024);
+Object.assign(trainSun.shadow.camera, { left: -12, right: 12, top: 12, bottom: -12, near: 10, far: 38 });
+trainSun.shadow.camera.updateProjectionMatrix();
+trainSun.shadow.normalBias = 0.035;
+trainSun.shadow.bias = -0.0006;
+trainSun.shadow.autoUpdate = false;
+
+const shadowEnabled = uniform(0);
+const reflectionDetail = uniform(1);
+const sunShadow = shadow(trainSun);
+const trainShadow = Fn(() => {
+  const visibility = float(1).toVar();
+  If(shadowEnabled.greaterThan(0), () => {
+    visibility.assign(float(sunShadow as unknown as THREE.Node<'float'>));
+  });
+  return visibility;
+})();
+Object.assign(trainSun.shadow, { shadowNode: trainShadow });
+
+const lastShadowDir = new THREE.Vector3();
+export function updateTrainSun(tier: Quality, outside: boolean) {
+  const dir = U.sunDir.value;
+  const direct = U.day.value * (1 - U.cloud.value * 0.75) * (1 - U.rain.value * 0.9);
+  trainSun.color.setRGB(1, 0.95 - U.dusk.value * 0.19, 0.85 - U.dusk.value * 0.31);
+  trainSun.intensity = 3.8 * direct * THREE.MathUtils.smoothstep(dir.y, 0, 0.13);
+  trainSun.position.copy(center).addScaledVector(dir, 24);
+  const enabled = tier === 'high' && outside && dir.y > 0.025 && trainSun.intensity > 0.04;
+  // 열차는 월드에 고정돼 있어 태양 방향이 바뀔 때만 맵을 다시 그린다.
+  if (enabled && (!shadowEnabled.value || lastShadowDir.dot(dir) < 0.999999)) {
+    trainSun.shadow.needsUpdate = true;
+    lastShadowDir.copy(dir);
+  }
+  if (!enabled) trainSun.shadow.needsUpdate = false;
+  shadowEnabled.value = Number(enabled);
+  reflectionDetail.value = tier === 'low' ? 0 : 1;
+}
+
+export function disposeTrainShadow() {
+  shadowEnabled.value = 0;
+  trainSun.shadow.needsUpdate = false;
+  sunShadow.dispose();
+}
+
+/** 역의 기존 색에 열차가 가린 햇빛만 감쇠한다. */
+export function receiveTrainShadow(material: THREE.MeshBasicNodeMaterial) {
+  const factor = Fn(() => {
+    const shade = float(1).toVar();
+    If(shadowEnabled.greaterThan(0).and(abs(positionWorld.x).lessThan(13)).and(abs(positionWorld.z.sub(center.z)).lessThan(16)), () => {
+      const facing = max(dot(normalWorld, U.sunDir), 0);
+      const edge = smoothstep(13, 10, abs(positionWorld.x)).mul(smoothstep(16, 13, abs(positionWorld.z.sub(center.z))));
+      shade.subAssign(trainShadow.oneMinus().mul(sunAmount()).mul(facing).mul(edge).mul(0.55));
+    });
+    return shade;
+  })();
+  material.colorNode = (material.colorNode as RGB).mul(factor);
+  return material;
+}
+
+class TrainSky extends THREE.LightingNode {
+  override setup(builder: THREE.NodeBuilder) {
+    const { iblIrradiance, radiance } = builder.context as { iblIrradiance: RGB; radiance: RGB };
+    const sky = (height: THREE.Node<'float'>) => {
+      const color = mix(U.horizon, U.zenith, smoothstep(0, 1, height));
+      const neutral = vec3(dot(color, vec3(0.2126, 0.7152, 0.0722)));
+      return mix(neutral, color, 0.46).mul(mix(0.7, 1.15, U.day));
+    };
+    const fill = sky(normalWorld.y.mul(0.5).add(0.45));
+    const up = normalWorld.y.toVar();
+    If(reflectionDetail.greaterThan(0), () => {
+      up.assign(mix(up, reflectVector.y, roughness.oneMinus()));
+    });
+    iblIrradiance.addAssign(fill.mul(mix(0.95, 3.4, U.day)));
+    radiance.addAssign(sky(up).mul(mix(0.45, 1, reflectionDetail)).mul(smoothstep(-1, 0.15, up).mul(0.75).add(0.25)));
+    return null;
+  }
+}
+
+const skyLight = new TrainSky();
+export class TrainMaterial extends THREE.MeshStandardNodeMaterial {
+  override setupMaterialLightings(builder: THREE.NodeBuilder) {
+    return [...super.setupMaterialLightings(builder), skyLight];
+  }
+}
