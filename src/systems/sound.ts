@@ -46,6 +46,15 @@ export function stationSound(previous: TrainPosition | undefined, current: Train
 
 const recordings = ['wheels', 'rain', 'crickets', 'brake', 'hiss', 'whistle', 'departure', 'thunder-roll', 'thunder-clap'] as const;
 type Recording = typeof recordings[number];
+/**
+ * 게임 안 크기(배율). 기준은 음악 기본값(0.3배, 약 -30 LUFS)이다.
+ * 달리는 바퀴는 음악보다 3dB 아래(-33), 출발음도 바퀴와 같게, 브레이크 -32, 푸슉 -33,
+ * 먼 기적 -36, 센 비 -34, 천둥 -31, 정차 중 풀벌레 -40 LUFS가 되도록 음원의 실측 크기에서 역산했다.
+ */
+export const MIX: Record<Recording, number> = {
+  wheels: 0.53, departure: 0.48, brake: 0.65, hiss: 0.8, whistle: 0.83,
+  rain: 0.52, 'thunder-clap': 0.63, 'thunder-roll': 0.83, crickets: 0.93,
+};
 
 export function createSound(): Sound {
   let audio: AudioContext | undefined;
@@ -67,7 +76,12 @@ export function createSound(): Sound {
     const source = audio.createBufferSource();
     source.buffer = buffer;
     source.loop = !!loop;
-    source.connect(loop ?? ambient);
+    if (loop) source.connect(loop);
+    else {
+      const gain = audio.createGain();
+      gain.gain.value = MIX[name];
+      source.connect(gain).connect(ambient);
+    }
     source.start(when);
     return source;
   }
@@ -171,14 +185,14 @@ export function createSound(): Sound {
 
       const rolling = Math.min(1, Math.sqrt(Math.abs(state.progress - STOP) / (STOP - BRAKING)));
       const wheelMix = 1 - 0.8 * Math.min(1, Math.max(0, (departureEnd - now) / 3));
-      wheels.gain.setTargetAtTime(0.72 * rolling * wheelMix, now, 0.35);
+      wheels.gain.setTargetAtTime(MIX.wheels * rolling * wheelMix, now, 0.35);
       wheelSource?.playbackRate.setTargetAtTime(0.8 + 0.2 * rolling, now, 0.3);
       const storm = state.weather === 'storm';
       const wet = state.weather === 'rain' || storm;
-      rain.gain.setTargetAtTime(wet ? state.intensity * 0.72 : 0, now, state.weather === 'snow' ? 0.18 : 6);
+      rain.gain.setTargetAtTime(wet ? state.intensity * MIX.rain : 0, now, state.weather === 'snow' ? 0.18 : 6);
       const insects = !wet && state.weather !== 'snow' && (state.station === 'wheat' || state.station === 'flowerGarden');
       const night = Math.min(1, Math.max(0, (-state.sun.altitude - 0.06) / 0.12));
-      crickets.gain.setTargetAtTime(insects ? night * (0.2 + 0.8 * (1 - rolling)) : 0, now, 3);
+      crickets.gain.setTargetAtTime(insects ? MIX.crickets * night * (0.2 + 0.8 * (1 - rolling)) : 0, now, 3);
       wind.gain.setTargetAtTime(Math.min(1, state.windSpeed / 16) * 0.16, now, 6);
 
       if (!storm) thunderAt = 0;
