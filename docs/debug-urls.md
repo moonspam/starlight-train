@@ -17,6 +17,7 @@
 | 폭풍 (천둥·비) | `weather=storm` |
 | 달이 뜬 구름바다 | `station=cloudSea&time=23:00&sun=-25&weather=clear&moon=16&moonaz=270&moonphase=0.5` |
 | 서리숲 오로라 (북쪽 하늘) | `station=frostForest&time=23:00&sun=-25&weather=clear&aurora` |
+| 오로라의 전체 흐름 | `station=frostForest&time=23:00&sun=-25&weather=clear&aurora=preview` |
 | 거울호수 오로라 반사 (WebGL 저품질) | `station=mirrorLake&time=23:00&sun=-25&weather=clear&aurora&webgl&quality=low` |
 | 친구가 탄 객실 흉내 | `riders=2,5` |
 
@@ -39,7 +40,7 @@
 | `moon` | 고도(도) | 달 높이를 강제한다 |
 | `moonaz` | 방위(도) | 달 방위. 90은 객실 왼쪽(부스 A) 창 쪽, 270은 오른쪽 창 쪽 |
 | `moonphase` | 0~1 | 달 위상. 0 삭, 0.25 상현, 0.5 보름, 0.75 하현 |
-| `aurora` | 값 없음 또는 `0` | `?aurora`는 오로라를 즉시 띄우고 `?aurora=0`은 끈다. 옵션을 빼면 평소 시간표에 따라 뜬다. |
+| `aurora` | 값 없음, `0`, `preview` | `?aurora`는 띠를 즉시 최대 세기로 띄운다. `?aurora=preview`는 피어남부터 소멸까지 60초로 압축하고 5초 뒤 반복한다. `?aurora=0`은 끄고, 옵션을 빼면 시간표에 따라 뜬다. |
 
 ## 날씨
 

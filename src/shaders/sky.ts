@@ -42,7 +42,7 @@ function ribbon(x: F, altitude: F, north: F, t: F, back: boolean): N {
   const eastRise = back ? float(0) : smoothstep(.72, 1.82, flow.negate()).mul(.135);
   const base = mix(.18, .21, north).add(back ? .185 : 0)
     .add(cos(sweep).mul(back ? .078 : .111)).add(turn).add(eastRise);
-  const y = altitude.sub(base);
+  const y = altitude.sub(base.add(U.auroraLift));
   const up = max(y, 0);
   const below = max(y.negate(), 0);
 
@@ -73,7 +73,8 @@ function aurora(d: N, low: boolean): N {
       const layers = low ? front : front.add(ribbon(x, altitude, north, t, true).mul(smoothstep(-1.28, .26, x).mul(.35)));
       // The last traces reach the diagonally rearward view from the default seat.
       const spread = smoothstep(-.79, -.14, d.z).mul(mix(.73, 1, north));
-      light.assign(layers.mul(spread).mul(U.aurora));
+      const haze = vec3(.035, .20, .10).mul(exp(altitude.sub(.09).abs().div(.15).pow(2).negate()));
+      light.assign(mix(haze, layers, U.auroraRibbon).mul(spread).mul(U.aurora));
     });
     return light;
   })();
