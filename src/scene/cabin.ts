@@ -626,7 +626,7 @@ export function createCabin(): Cabin {
         tex(ironR, 0.5).r.mul(0.84).add(dust.mul(0.15)), 1, bump(ironN, 0.5, 0.45)),
       wheel: standard(dirt(ironColor.mul(0.68), dust.mul(0.5), 0x695641),
         tex(ironR, 0.5).r.mul(0.8).add(dust.mul(0.24)), 1, bump(ironN, 0.5, 0.38)),
-      coal: standard(rgb(0x252321), float(0.91), 0),
+      coal: standard(rgb(0x252321), mix(float(0.45), float(0.84), speckle), 0),
       deck: standard(tex(floor, 1).rgb.mul(rgb(0xe7cfb5)), tex(floorR, 1).r, 0, bump(floorN, 1, 0.5)),
       railing: standard(brassColor.mul(0.87), tex(brassR, 0.3).r.mul(0.86), 1, bump(brassN, 0.3, 0.32)),
       window: winGlow,

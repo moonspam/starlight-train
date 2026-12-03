@@ -171,7 +171,6 @@ TZ0, TZ1 = 2.65 + DZ, 5.9 + DZ
 box(ROOM, 'ink_tender', 'body', (2.5, 1.7, TZ1 - TZ0), (0, -0.05 + 0.85, (TZ0 + TZ1) / 2), 0.05, 3)
 box(ROOM, 'tender_band', 'brass', (2.52, 0.08, TZ1 - TZ0 + 0.02), (0, 0.55, (TZ0 + TZ1) / 2), 0.01)
 box(ROOM, 'tender_band2', 'brass', (2.52, 0.06, TZ1 - TZ0 + 0.02), (0, 1.62, (TZ0 + TZ1) / 2), 0.01)
-box(ROOM, 'coal', 'coal', (2.2, 0.12, TZ1 - TZ0 - 0.5), (0, 1.66, (TZ0 + TZ1) / 2 + 0.1), 0.038, 1)
 box(ROOM, 'tender_frame', 'iron', (2.3, 0.2, TZ1 - TZ0), (0, -0.15, (TZ0 + TZ1) / 2), 0.01)
 for z in (3.1 + DZ, 3.9 + DZ, 4.7 + DZ, 5.5 + DZ):
     wheelset(z, 0.34, f'tw{z}')
@@ -191,52 +190,69 @@ for k in range(3):
         path.append((radial if k % 2 else 0, -0.46 + (0 if k % 2 else radial), link_z + 0.063 * math.sin(a)))
     tube(ROOM, 'coupler_chain', 'iron', path, 0.011, up=(0, 1, 0) if k % 2 else (1, 0, 0), seg=5, closed=True)
 
-# 틈 사이에도 부서진 석탄층이 이어지도록 더미 밑면을 불규칙하게 삼각분할한다.
+# 둥근 석탄 더미는 탄수차 측판까지 낮아진다.
 coal_rng = random.Random(7)
-coal_z = (TZ0 + TZ1) / 2 + 0.1
+coal_z = (TZ0 + TZ1) / 2
+coal_x_radius, coal_z_radius = 1.235, 1.60
 
 
-def coal_dome(x, z):
-    return (1 - (x / 1.10)**2) * (1 - (z / 1.375)**2)
+def coal_position(radius, angle):
+    c, s = math.cos(angle), math.sin(angle)
+    scale = radius / (c**4 + s**4)**0.25
+    return coal_x_radius * c * scale, coal_z_radius * s * scale
+
+
+def coal_height(radius):
+    return 1.64 + 0.30 * max(0, 1 - radius**2)**0.85
 
 
 bm = bmesh.new()
-coal_rows = []
-for j in range(12):
-    row = []
-    for i in range(10):
-        x, z = -1.08 + 2.16 * i / 9, -1.35 + 2.70 * j / 11
-        y = 1.708
-        if 0 < i < 9 and 0 < j < 11:
-            x += coal_rng.uniform(-0.065, 0.065)
-            z += coal_rng.uniform(-0.065, 0.065)
-            y += 0.19 * coal_dome(x, z) + coal_rng.uniform(-0.025, 0.035)
-        row.append(bm.verts.new((x, y, coal_z + z)))
-    coal_rows.append(row)
-for a, b in zip(coal_rows, coal_rows[1:]):
-    for i in range(9):
-        bm.faces.new((a[i], b[i], b[i + 1]))
-        bm.faces.new((a[i], b[i + 1], a[i + 1]))
+segments = 40
+hub = bm.verts.new((0, coal_height(0), coal_z))
+previous = None
+for band in range(1, 9):
+    ring = []
+    for k in range(segments):
+        a = (k + coal_rng.uniform(-0.29, 0.29)) * math.tau / segments
+        radius = band / 8 if band == 8 else (band + coal_rng.uniform(-0.22, 0.22)) / 8
+        x, z = coal_position(radius, a)
+        height = coal_height(radius) + coal_rng.uniform(-0.025, 0.025) * (1 - radius)
+        ring.append(bm.verts.new((x, height, coal_z + z)))
+    for i in range(segments):
+        j = (i + 1) % segments
+        if previous is None:
+            bm.faces.new((hub, ring[j], ring[i]))
+        else:
+            bm.faces.new((previous[i], previous[j], ring[i]))
+            bm.faces.new((previous[j], ring[j], ring[i]))
+    previous = ring
 geo.new_obj('coal_surface', bm, 'coal', ROOM)
 
-# 큰 조각 사이에 작은 조각을 끼워 높이와 틈이 들쭉날쭉하도록 한다.
-coal_rng.seed(7)
-for count, low, high in ((48, 0.145, 0.24), (58, 0.064, 0.13)):
-    for _ in range(count):
-        x, z = coal_rng.uniform(-0.95, 0.95), coal_rng.uniform(-1.14, 1.14)
-        dome = coal_dome(x, z)
-        base = coal_rng.uniform(1.68, 1.72) + 0.10 * dome
-        peak = 1.84 + 0.22 * dome + coal_rng.uniform(-0.047, 0.035) + (low - 0.10) * 0.55
-        rx, rz, yaw = coal_rng.uniform(low, high), coal_rng.uniform(low, high), coal_rng.uniform(0, math.tau)
+# 각 층의 황금각 분포에 위치를 흔들어 넓은 틈 없이 크고 작은 조각을 포갠다.
+golden_angle = math.pi * (3 - math.sqrt(5))
+for count, low, high in ((152, 0.135, 0.215), (122, 0.069, 0.125)):
+    offset = coal_rng.uniform(0, math.tau)
+    for i in range(count):
+        radius = 0.985 * math.sqrt((i + coal_rng.random()) / count)
+        angle = offset + i * golden_angle + coal_rng.uniform(-0.115, 0.115)
+        x, z = coal_position(radius, angle)
+        scale = 1 - 0.52 * radius**4
+        rx, rz = coal_rng.uniform(low, high) * scale, coal_rng.uniform(low, high) * scale
+        height = min(rx, rz) * coal_rng.uniform(0.51, 0.77)
+        tilt = coal_rng.uniform(0.22, 0.42) * height
+        y = coal_height(radius)
+        yaw = coal_rng.uniform(0, math.tau)
+        c, s = math.cos(yaw), math.sin(yaw)
         bm = bmesh.new()
-        for level, y in enumerate((base, peak)):
-            for k in range(5):
-                a = (k + 0.33 * level) * math.tau / 5
-                r = coal_rng.uniform(0.65, 1.03) * (1 - 0.3 * level)
+        for level, corners in ((0, 5), (1, 4)):
+            for k in range(corners):
+                a = (k + 0.37 * level) * math.tau / corners
+                r = coal_rng.uniform(0.82, 1.08) * (1 - 0.37 * level)
                 u, v = rx * r * math.cos(a), rz * r * math.sin(a)
-                bm.verts.new((x + u * math.cos(yaw) - v * math.sin(yaw),
-                              y + coal_rng.uniform(-0.027, 0.023),
-                              coal_z + z + u * math.sin(yaw) + v * math.cos(yaw)))
+                px, pz = x + u * c - v * s, z + u * s + v * c
+                edge = max(1, ((px / coal_x_radius)**4 + (pz / coal_z_radius)**4)**0.25)
+                h = y + height * (level - 0.24) + tilt * math.cos(a) * level
+                bm.verts.new((px / edge, h, coal_z + pz / edge))
         bmesh.ops.convex_hull(bm, input=list(bm.verts))
         bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context='VERTS')
         geo.new_obj('coal_lump', bm, 'coal', ROOM)
