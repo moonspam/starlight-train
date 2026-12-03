@@ -125,7 +125,8 @@ export interface World {
 export interface Sound {
   /** 탑승하기 탭 처리 중(사용자 입력 안)에 동기로 호출해야 한다. 음소거(systems/sound의 muted)로 타면 소리 없이 시작한다. */
   start(): void;
-  update(state: WorldState, dt: number): void;
+  /** where: 듣는 자리 (기본 객실). 밖에 나가면 바깥 소리가 열리고 커진다 */
+  update(state: WorldState, dt: number, where?: 'cabin' | 'terrace' | 'outside'): void;
 }
 
 /** 화면 UI (impl). DOM 오버레이만 다룬다. 캔버스 입력은 건드리지 않는다. */

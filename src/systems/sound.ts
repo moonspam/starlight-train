@@ -39,6 +39,18 @@ export function setMuted(on: boolean) {
 }
 
 type TrainPosition = Pick<WorldState, 'station' | 'progress'>;
+/** 듣는 자리: 객실 안, 맨 뒤 테라스, 열차 밖(밖에서 보기·멍 모드의 바깥 장면) */
+export type Listener = 'cabin' | 'terrace' | 'outside';
+/**
+ * 바깥 소리(정차·출발 묶음, 풀벌레, 천둥)는 바깥에서 녹음했으니, 객실 안에서는 창과 벽 너머로 먹먹하게 줄인다.
+ * 밖에 나가면 그대로 열리고 기관차 쪽 소리가 커진다. 테라스는 열린 데지만 기관차와 멀다.
+ * wheels: 객실 녹음인 바퀴 소리의 배율 (밖에서는 덜컹임이 더 크게 들린다)
+ */
+export const LISTEN: Record<Listener, { shelf: number; outdoor: number; wheels: number }> = {
+  cabin: { shelf: -8, outdoor: 1, wheels: 1 }, // 2.5kHz 위를 8dB 깎는다 (아예 막으면 증기·풀벌레가 사라졌다)
+  terrace: { shelf: -3, outdoor: 1.1, wheels: 1.5 },
+  outside: { shelf: 0, outdoor: 1.3, wheels: 1.3 },
+};
 const BRAKING = 0.485;
 const STOP = 0.5;
 
@@ -53,12 +65,13 @@ const recordings = ['wheels', 'idle', 'rain', 'crickets', 'brake', 'hiss', 'whis
 type Recording = typeof recordings[number];
 /**
  * 게임 안 크기(배율). 기준은 음악 기본값(0.3배, 약 -30 LUFS)이다.
- * 달리는 바퀴는 음악보다 3dB 아래(-33), 출발음도 바퀴와 같게, 브레이크 -32, 푸슉 -33,
- * 먼 기적 -36, 센 비 -34, 천둥 -31, 정차 중 풀벌레 -40, 정차 중 기관차 숨소리 -37 LUFS가 되도록 음원의 실측 크기에서 역산했다.
+ * 달리는 바퀴는 음악보다 3dB 아래(-33), 출발음도 바퀴와 같게, 브레이크 -32,
+ * 먼 기적 -36, 센 비 -34, 천둥 -31, 정차 중 풀벌레 -42, 정차 중 기관차 숨소리 -37, 증기 푸슉 -37 LUFS가 되도록 음원의 실측 크기에서 역산했다.
+ * 바깥 소리는 객실의 먹먹함(LISTEN.cabin)을 거친 크기다. 밖에서는 약 3~10dB 커진다 (증기 푸슉 -27, 브레이크 -29, 풀벌레 -34).
  */
 export const MIX: Record<Recording, number> = {
-  wheels: 0.53, departure: 0.48, brake: 0.65, hiss: 0.8, whistle: 0.83,
-  rain: 0.52, 'thunder-clap': 0.63, 'thunder-roll': 0.83, crickets: 0.93, idle: 0.35,
+  wheels: 0.53, departure: 0.62, brake: 1.1, hiss: 1.6, whistle: 0.83,
+  rain: 0.52, 'thunder-clap': 0.63, 'thunder-roll': 0.83, crickets: 1.4, idle: 0.65,
 };
 
 export function createSound(): Sound {
@@ -70,6 +83,9 @@ export function createSound(): Sound {
   let crickets: GainNode;
   let idle: GainNode;
   let wind: GainNode;
+  let outdoor: GainNode;
+  let outdoorTone: BiquadFilterNode;
+  const OUTDOOR = new Set<Recording>(['brake', 'hiss', 'whistle', 'departure', 'thunder-roll', 'thunder-clap']);
   let previous: TrainPosition | undefined;
   let departureEnd = 0;
   let thunderAt = 0;
@@ -86,7 +102,7 @@ export function createSound(): Sound {
     else {
       const gain = audio.createGain();
       gain.gain.value = MIX[name];
-      source.connect(gain).connect(ambient);
+      source.connect(gain).connect(OUTDOOR.has(name) ? outdoor : ambient);
     }
     source.start(when);
     return source;
@@ -137,9 +153,16 @@ export function createSound(): Sound {
       crickets = context.createGain();
       idle = context.createGain();
       wind = context.createGain();
+      outdoor = context.createGain();
+      outdoorTone = context.createBiquadFilter();
+      outdoorTone.type = 'highshelf';
+      outdoorTone.frequency.value = 2500;
+      outdoorTone.gain.value = LISTEN.cabin.shelf;
+      outdoor.gain.value = LISTEN.cabin.outdoor;
+      outdoor.connect(outdoorTone).connect(ambient);
       for (const gain of [wheels, idle, rain, crickets, wind]) {
         gain.gain.value = 0;
-        gain.connect(ambient);
+        gain.connect(gain === idle || gain === crickets ? outdoor : ambient);
       }
       const windSource = context.createBufferSource();
       windSource.buffer = noise;
@@ -195,9 +218,13 @@ export function createSound(): Sound {
         tone.stop(now + 0.11);
       };
     },
-    update(state) {
+    update(state, _dt, where = 'cabin') {
       if (!audio) return;
       const now = audio.currentTime;
+      const ear = LISTEN[where];
+      // 창을 지나 들고 날 때 0.4초쯤에 걸쳐 열리고 닫힌다
+      outdoorTone.gain.setTargetAtTime(ear.shelf, now, 0.15);
+      outdoor.gain.setTargetAtTime(ear.outdoor, now, 0.15);
       const cue = stationSound(previous, state);
       previous = state;
       if (cue === 'departure') {
@@ -209,7 +236,7 @@ export function createSound(): Sound {
 
       const rolling = Math.min(1, Math.sqrt(Math.abs(state.progress - STOP) / (STOP - BRAKING)));
       const wheelMix = 1 - 0.4 * Math.min(1, Math.max(0, (departureEnd - now) / 3));
-      wheels.gain.setTargetAtTime(MIX.wheels * rolling ** 0.4 * wheelMix, now, 0.35);
+      wheels.gain.setTargetAtTime(MIX.wheels * ear.wheels * rolling ** 0.4 * wheelMix, now, 0.35);
       wheelSource?.playbackRate.setTargetAtTime(0.6 + 0.4 * rolling, now, 0.3);
       const storm = state.weather === 'storm';
       const wet = state.weather === 'rain' || storm;

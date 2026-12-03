@@ -1,6 +1,7 @@
 // 진입점. scene, systems, ui를 잇기만 한다.
 import * as THREE from 'three/webgpu';
 import { createCabin, createPost, createStation, createStationSwap } from './scene';
+import { cameraEffects } from './scene/env';
 import { createFpsGovernor, createSound, createWorld, detectQuality } from './systems';
 import { getLocationLabel } from './systems/world';
 import { createHud, stationNames } from './ui';
@@ -12,6 +13,7 @@ import type { CameraMode, Quality, Rider, WorldState } from './types';
 import type { SwapNotice } from './net/swap';
 
 let mode: CameraMode = 'seat';
+let heading: CameraMode = 'seat'; // 가는 중인 화면 (소리를 듣는 자리를 정할 때)
 let busy = false;
 /** 멍 모드에선 품질을 한 단계 낮추고, 나오면 원래대로 (조절기가 이미 내렸다면 그 값으로). */
 let quality: Quality = 'high';
@@ -25,6 +27,7 @@ const lowerOf = (q: Quality): Quality => (q === 'high' ? 'medium' : 'low');
 async function go(next: CameraMode) {
   if (busy) return;
   busy = true;
+  heading = next;
   hud.setMode(null);
   room?.setReady(false);
   try {
@@ -333,7 +336,9 @@ renderer.setAnimationLoop((t) => {
   shareSky(state);
   cabin.update(state, dt);
   swap.station.update(state, dt);
-  sound.update(state, dt);
+  // 멍 모드는 안팎 장면이 번갈아 바뀌어도 소리는 객실에서 듣는 그대로 둔다 (장면마다 소리가 출렁이지 않게)
+  const where = heading === 'ambient' || !cameraEffects.outside ? 'cabin' : heading === 'terrace' ? 'terrace' : 'outside';
+  sound.update(state, dt, where);
   post.render();
 });
 
