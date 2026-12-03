@@ -1,13 +1,9 @@
 // 설명서: 승차권 아래 '설명서'를 누르면 양피지 한 장에 타는 법을 펼친다. 내용은 README.md의 사용법과 같다 (고치면 둘 다 고친다).
+import { patchNotes } from './patchNotes';
+
 const SITE = 'https://moonspam.github.io/starlight-train/';
 
 const PAGE = `
-  <form method="dialog">
-    <header>
-      <p class="train-guide-kind">별빛 열차</p>
-      <h2 tabindex="-1" autofocus>승객 안내서</h2>
-    </header>
-
     <section>
       <h3>타는 법</h3>
       <ol>
@@ -50,22 +46,26 @@ const PAGE = `
       <p class="train-guide-note">키는 이 브라우저에만 남으니 <b>공용 PC에서는 넣지 마세요.</b> 에나에게 한 말은 Google Gemini로 보내지고, 무료 등급에서는 Google 직원이 읽을 수 있으니 개인 정보는 말하지 마세요. 에나는 혼자 탈 때만 탑니다.</p>
     </section>
 
-    <footer>
-      <button value="">닫기</button>
-    </footer>
-  </form>
 `;
 
-/** 설명서 창을 만들고, 여는 함수를 돌려준다. */
+/** 승객 안내서와 패치 노트는 같은 양피지 창을 쓴다. */
 export function createGuide(root: HTMLElement) {
   const dialog = document.createElement('dialog');
   dialog.className = 'train-guide';
-  dialog.setAttribute('aria-label', '승객 안내서');
-  dialog.innerHTML = PAGE;
+  dialog.setAttribute('aria-labelledby', 'train-guide-title');
   dialog.onclick = (event) => { if (event.target === dialog) dialog.close(); }; // 바깥을 누르면 닫는다
   root.append(dialog);
-  return () => {
-    dialog.querySelector('form')!.scrollTop = 0;
+  const show = (title: string, content: string) => {
+    dialog.innerHTML = `
+      <form method="dialog">
+        <header>
+          <p class="train-guide-kind">별빛 열차</p>
+          <h2 id="train-guide-title" tabindex="-1" autofocus>${title}</h2>
+        </header>
+        ${content}
+        <footer><button value="">닫기</button></footer>
+      </form>`;
     dialog.showModal(); // 초점은 제목에 (안쪽 링크에 가면 그만큼 내려간 채로 열린다)
   };
+  return { guide: () => show('승객 안내서', PAGE), patches: () => show('패치 노트', patchNotes) };
 }

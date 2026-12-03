@@ -40,7 +40,10 @@ export function createHud(handlers: HudHandlers, invited: boolean, ena = false):
   root.className = 'train-hud';
   root.innerHTML = `
     <section class="train-loading" aria-label="승차권">
-      <button type="button" class="train-guide-open">${icon('M5 4.5h11a3 3 0 0 1 3 3V20H8a3 3 0 0 1-3-3zM5 17a3 3 0 0 1 3-3h11M9 8.5h6M9 11h4')}설명서</button>
+      <div class="train-ticket-links">
+        <button type="button" class="train-guide-open">${icon('M5 4.5h11a3 3 0 0 1 3 3V20H8a3 3 0 0 1-3-3zM5 17a3 3 0 0 1 3-3h11M9 8.5h6M9 11h4')}설명서</button>
+        <button type="button" class="train-patches-open">${icon('M6 3.5h9l4 4v13H6zM15 3.5v4h4M9 11h7M9 14h7M9 17h5')}패치 노트</button>
+      </div>
       ${invited ? `<p class="train-notice">${ROOM_NOTICE}</p>` : ''}
       ${ena ? `<p class="train-notice">${ENA_NOTICE}</p>` : ''}
       <div class="train-ticket">
@@ -169,7 +172,9 @@ export function createHud(handlers: HudHandlers, invited: boolean, ena = false):
   const controls = root.querySelector('nav')!;
   const [draw, outside, terrace, ambientEntry, back, shutter] = controls.querySelectorAll('button');
   const ambient = createAmbient(root, handlers.onAmbient);
-  root.querySelector<HTMLButtonElement>('.train-guide-open')!.onclick = createGuide(root);
+  const { guide, patches } = createGuide(root);
+  root.querySelector<HTMLButtonElement>('.train-guide-open')!.onclick = guide;
+  root.querySelector<HTMLButtonElement>('.train-patches-open')!.onclick = patches;
 const room = createRoomUi(root, { invite: handlers.onInvite, fresh: handlers.onNewRoom, say: handlers.onSay, seat: handlers.onSeat, swap: handlers.onSwap });
   let lastMode: CameraMode | null = null;
   let focusBeforeTransition: HTMLElement | undefined;

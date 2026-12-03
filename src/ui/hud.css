@@ -297,15 +297,20 @@
   text-wrap: balance;
 }
 
-/* 첫 화면 오른쪽 위: 설명서 (탑승하면 이 자리에 자리·친구 초대가 온다) */
-.train-guide-open {
+/* 첫 화면 오른쪽 위: 설명서와 패치 노트 */
+.train-ticket-links {
   position: absolute;
   z-index: 1; /* 준비하는 동안 덮는 막(::before) 위 */
   top: max(16px, env(safe-area-inset-top));
   right: max(16px, env(safe-area-inset-right));
+  display: flex;
+  gap: 8px;
+}
+.train-ticket-links button {
   display: inline-flex;
   gap: 6px;
   align-items: center;
+  white-space: nowrap;
 }
 .train-credit .train-credit-link:hover { text-decoration: underline; }
 
@@ -362,7 +367,7 @@
 }
 
 /* 이름을 쓰는 동안: 키보드 위의 좁은 자리에 이름, 모습, 탑승하기만 남긴다 */
-[data-keyboard] :is(.train-ticket-face, [data-ready] .train-loading-status, .train-credit-row, .train-guide-open, .train-notice) { display: none; }
+[data-keyboard] :is(.train-ticket-face, [data-ready] .train-loading-status, .train-credit-row, .train-ticket-links, .train-notice) { display: none; }
 [data-keyboard] .train-loading { padding-block: max(8px, env(safe-area-inset-top)) 8px; }
 [data-keyboard] .train-ticket { grid-template-columns: minmax(0, 1fr); max-width: 560px; }
 [data-keyboard] .train-ticket-desk { border: 0; }

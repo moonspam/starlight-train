@@ -2,6 +2,11 @@ import type { Sound, WorldState } from '../types';
 
 // The shutter uses the train's unlocked audio context and existing noise buffer.
 export let playShutter = () => {};
+export let playChatChime = () => {};
+
+export function chatChimeReady(now: number, last: number) {
+  return now - last >= 0.35;
+}
 
 // 배경 음악 (3분 10초, 끝이 잦아들며 끝나는 곡). 통째로 풀면 64MB라 <audio>로 흘려 듣는다
 const MUSIC_URL = new URL('../../assets/audio/starlight-train.mp3', import.meta.url).href;
@@ -170,6 +175,22 @@ export function createSound(): Sound {
         source.connect(filter).connect(gain).connect(ambient);
         source.start(now, 0, 0.09);
       };
+      let lastChime = -Infinity;
+      playChatChime = () => {
+        const now = context.currentTime;
+        if (muted || levels.ambient === 0 || context.state !== 'running' || !chatChimeReady(now, lastChime)) return;
+        lastChime = now;
+        const tone = context.createOscillator();
+        const gain = context.createGain();
+        tone.frequency.setValueAtTime(640, now);
+        tone.frequency.exponentialRampToValueAtTime(490, now + 0.11);
+        gain.gain.setValueAtTime(0, now);
+        gain.gain.linearRampToValueAtTime(0.045, now + 0.006);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.11);
+        tone.connect(gain).connect(ambient);
+        tone.start(now);
+        tone.stop(now + 0.11);
+      };
     },
     update(state) {
       if (!audio) return;
@@ -184,9 +205,9 @@ export function createSound(): Sound {
       } else if (cue) playRecording(cue, now);
 
       const rolling = Math.min(1, Math.sqrt(Math.abs(state.progress - STOP) / (STOP - BRAKING)));
-      const wheelMix = 1 - 0.8 * Math.min(1, Math.max(0, (departureEnd - now) / 3));
-      wheels.gain.setTargetAtTime(MIX.wheels * rolling * wheelMix, now, 0.35);
-      wheelSource?.playbackRate.setTargetAtTime(0.8 + 0.2 * rolling, now, 0.3);
+      const wheelMix = 1 - 0.4 * Math.min(1, Math.max(0, (departureEnd - now) / 3));
+      wheels.gain.setTargetAtTime(MIX.wheels * rolling ** 0.4 * wheelMix, now, 0.35);
+      wheelSource?.playbackRate.setTargetAtTime(0.6 + 0.4 * rolling, now, 0.3);
       const storm = state.weather === 'storm';
       const wet = state.weather === 'rain' || storm;
       rain.gain.setTargetAtTime(wet ? state.intensity * MIX.rain : 0, now, state.weather === 'snow' ? 0.18 : 6);

@@ -44,3 +44,14 @@ it('plays each station cue once while moving through a stop', async () => {
   expect(stationSound(samples[1], { station: 'flowerGarden', progress: 0.5 })).toBeUndefined();
   expect(stationSound(samples[4], samples[8])).toBeUndefined();
 });
+
+it('plays only one chat chime for a burst of incoming messages', async () => {
+  const { chatChimeReady } = await import('./sound');
+  let last = -Infinity;
+  const played = [0, 0, 0.12, 0.34, 0.35, 0.5, 0.71].filter(now => {
+    if (!chatChimeReady(now, last)) return false;
+    last = now;
+    return true;
+  });
+  expect(played).toEqual([0, 0.35, 0.71]);
+});

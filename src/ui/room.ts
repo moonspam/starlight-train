@@ -1,5 +1,6 @@
 import type { CameraMode, Hud, Rider } from '../types';
 import { CHAT_MAX, letters } from '../net/filter';
+import { playChatChime } from '../systems/sound';
 import { icon } from './icon';
 import { friendColor } from './names';
 import { followView } from './viewport';
@@ -241,6 +242,7 @@ export function createRoomUi(root: HTMLElement, on: { invite(): void; fresh(): v
       if (mine) item.className = 'train-chat-mine';
       if (mine) follow = true; // 내가 말하면 최신으로 돌아온다
       lines.append(item);
+      if (!mine) playChatChime();
       while (lines.children.length > KEEP) lines.firstElementChild!.remove();
       if (follow) lines.scrollTop = lines.scrollHeight;
       else if (held?.line.isConnected) lines.scrollTop = held.line.offsetTop - held.gap; // 오래된 줄이 지워져도 읽던 줄은 제자리
