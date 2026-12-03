@@ -1,7 +1,7 @@
 // 하늘 돔 (TSL). 해 고도로 낮·노을·밤 색을 잇고, 해·달(위상)·별·은하수·손그림풍 구름·안개를 그린다.
 import * as THREE from 'three/webgpu';
 import {
-  Fn, If, asin, atan, cameraPosition, clamp, cos, cross, dot, texture, uv, exp, float, floor, fract, hash, length, max, mix, mx_fractal_noise_float, normalize,
+  Fn, If, asin, atan, cameraPosition, clamp, cos, cross, dot, texture, uv, exp, float, floor, fract, hash, length, max, mix, mx_fractal_noise_float, mx_noise_float, normalize,
   positionLocal, positionWorld, pow, sin, smoothstep, sqrt, step, time, vec2, vec3,
 } from 'three/tsl';
 import { U } from './env';
@@ -33,29 +33,56 @@ export interface SkyTextures { night?: THREE.Texture; clouds?: THREE.Texture }
 /** 밤하늘 그림을 돌려 은하수 아치를 남쪽(큰 창·테라스 쪽)에 둔다 (0..1 = 한 바퀴) */
 const NIGHT_U = 0.25; // 그림 가운데(은하수 꼭대기)가 남쪽(-z, 테라스 정면)에, 양 끝 줄기는 동·서(부스 창)에 오게
 
-const aurora = Fn(([d]: [N]) => {
-  const light = vec3(0).toVar();
-  If(U.aurora.greaterThan(0), () => {
-    const x = atan(d.x, d.z);
-    const center = smoothstep(0, .85, d.z);
-    const t = U.auroraTime.mul(.045);
-    const base = sin(x.mul(9).add(t)).mul(.037)
-      .add(sin(x.mul(17).sub(t.mul(.61))).mul(.024))
-      .mul(mix(.6, 1, center)).add(mix(.10, .18, center));
-    const y = d.y.sub(base);
-    const folds = sin(x.mul(72).add(sin(x.mul(16).sub(t)).mul(2)));
-    const rays = sin(x.mul(235).add(folds.mul(2)).add(t.mul(1.6))).mul(.22)
-      .add(folds.mul(.16)).add(.62);
-    const height = folds.mul(.065).add(mix(.19, .24, center));
-    const curtain = smoothstep(-.035, .015, y).mul(smoothstep(0, 1, y.div(height)).oneMinus());
-    // The default seat looks diagonally rearward, so the side curtains fade past the windows.
-    const north = smoothstep(-.72, -.12, d.z).mul(mix(.62, 1, center));
-    const emerald = mix(vec3(.028, .32, .13), vec3(.032, .21, .29), folds.mul(.5).add(.5));
-    const color = mix(emerald, vec3(.18, .053, .29), smoothstep(.065, .21, y));
-    light.assign(color.mul(curtain.mul(north).mul(rays).mul(U.aurora)));
-  });
-  return light;
-});
+const AURORA_STYLES = [
+  { grain: .36, height: .105, haze: .029, edge: .94 },
+  { grain: .84, height: .086, haze: .016, edge: 1.16 },
+  { grain: .22, height: .145, haze: .069, edge: .68 },
+];
+const auroraStyle = AURORA_STYLES[Number(new URLSearchParams(globalThis.location?.search).get('aurora')) - 1] ?? AURORA_STYLES[0];
+
+function ribbon(x: F, altitude: F, north: F, t: F, back: boolean, low: boolean): N {
+  const { grain, height, haze, edge } = auroraStyle;
+  const phase = back ? 5.7 : 1.3;
+  const flow = x.add(t.mul(back ? -.16 : .11)).add(phase);
+  const bend = mx_noise_float(vec3(flow.mul(1.5), t.mul(.28), phase));
+  const folded = flow.add(bend.mul(.57));
+  const meander = mx_fractal_noise_float(vec3(folded.mul(2.4), t.mul(.36), phase), low ? 2 : 3, 2, .55);
+  const base = mix(.085, .17, north).add(back ? .10 : 0).add(meander.mul(back ? .15 : .19));
+  const y = altitude.sub(max(base, .027));
+  const up = max(y, 0);
+  const below = max(y.negate(), 0);
+  const warp = folded.add(up.mul(.32)).add(t.mul(.38));
+  const grainNoise = mx_fractal_noise_float(vec3(warp.mul(back ? 29 : 43), up.mul(2.2), phase), low ? 1 : 2, 2, .56);
+  const filaments = mix(float(1), smoothstep(-.55, .72, grainNoise).mul(1.18).add(.24),
+    exp(up.mul(-6)).mul(grain));
+  const pulse = smoothstep(.16, .71, mx_noise_float(vec3(flow.mul(4).sub(t.mul(.8)), phase, t.mul(.18))));
+  const light = pulse.mul(.58).add(.58);
+
+  const lower = exp(below.mul(-170));
+  const rim = exp(up.mul(-92)).mul(lower).mul(edge).mul(light);
+  const veil = exp(up.div(-height)).mul(lower).mul(filaments).mul(light).mul(.39);
+  const green = mix(vec3(.024, .71, .32), vec3(.52, .19, .48), smoothstep(.045, .19, up));
+  const glow = exp(y.abs().mul(-7)).mul(haze).mul(light);
+  return vec3(.35, 1.03, .58).mul(rim)
+    .add(green.mul(veil)).add(vec3(.06, .44, .28).mul(glow));
+}
+
+function aurora(d: N, low: boolean): N {
+  return Fn(() => {
+    const light = vec3(0).toVar();
+    If(U.aurora.greaterThan(0), () => {
+      const x = atan(d.x, d.z);
+      const north = smoothstep(0, .85, d.z);
+      const t = U.auroraTime.mul(.028);
+      const front = ribbon(x, d.y, north, t, false, low);
+      const layers = low ? front : front.add(ribbon(x, d.y, north, t, true, low).mul(.45));
+      // The last traces reach the diagonally rearward view from the default seat.
+      const spread = smoothstep(-.72, -.12, d.z).mul(mix(.62, 1, north));
+      light.assign(layers.mul(spread).mul(U.aurora));
+    });
+    return light;
+  })();
+}
 
 function skyColor(d: N, low = false, tex: SkyTextures = {}, suv?: THREE.Node<'vec2'>): N {
   const up = max(d.y, 0);
@@ -111,7 +138,7 @@ function skyColor(d: N, low = false, tex: SkyTextures = {}, suv?: THREE.Node<'ve
   }
   const moonVisibility = smoothstep(.22, .65, U.cloud).oneMinus().mul(U.veil.oneMinus());
   col = col.add(moon.add(vec3(0.6, 0.65, 0.9).mul(mGlow)).mul(night.mul(0.85).add(0.15)).mul(moonVisibility));
-  col = col.add(aurora(d));
+  col = col.add(aurora(d, low));
   col = col.add(sun.mul(smoothstep(-0.02, 0.02, d.y)));
 
   // 손그림풍 구름: 평면 투영 fbm, 경계를 또렷하게 (2톤)
