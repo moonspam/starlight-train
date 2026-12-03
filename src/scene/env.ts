@@ -1,6 +1,7 @@
 // WorldState → 환경 uniform. 시간대별 에셋 없이 해 고도 하나로 낮·노을·밤을 잇는다.
 import * as THREE from 'three/webgpu';
 import type { Quality, WorldState } from '../types';
+import { auroraAt, auroraFlow, auroraVisibility, followAurora } from '../systems/aurora';
 import { U } from '../shaders/env';
 
 /** 한 주기(progress 0→1, 7분) 동안 달리는 거리. 정자는 한 주기에 한 번 지나간다. */
@@ -17,6 +18,12 @@ function dirFrom(altitude: number, azimuth: number, out = new THREE.Vector3()) {
 
 // 개발용 덮어쓰기: ?quality=low|medium|high, ?sun=<고도 도>, ?sunaz=<방위 도> (시간대 확인용)
 const q = new URLSearchParams(location.search);
+const auroraMode = q.get('aurora');
+const PREVIEW_SECONDS = 60;
+const previewWindow = { start: 0, duration: 1500 };
+let previewStarted: number | undefined;
+let followAuroraVisibility: ReturnType<typeof followAurora> | undefined;
+export let auroraEvent: number | undefined;
 const QUALITIES: Quality[] = ['low', 'medium', 'high'];
 const qParam = q.get('quality') as Quality | null;
 const forcedQuality = qParam && QUALITIES.includes(qParam) ? qParam : null;
@@ -71,9 +78,38 @@ function ease(target: typeof eased, weather: WorldState['weather'], dt: number) 
   }
 }
 
+function updateAurora(state: WorldState, altitude: number, dt: number) {
+  const now = state.now.getTime();
+  const preview = auroraMode === 'preview';
+  const forced = auroraMode !== null && auroraMode !== '0';
+  const event = forced ? previewWindow : auroraMode === '0' ? undefined : auroraAt(now);
+  let seconds = forced ? env.time : (now - (event?.start ?? now)) / 1000;
+  if (preview) {
+    const clock = performance.now();
+    previewStarted ??= clock;
+    seconds = ((clock - previewStarted) / 1000) % (PREVIEW_SECONDS + 5);
+  }
+  const visibility = forced
+    ? auroraVisibility(-1, 'clear', state.station)
+    : auroraVisibility(altitude, state.weather, state.station);
+  followAuroraVisibility ??= followAurora(visibility);
+  const gate = followAuroraVisibility(visibility, dt);
+  auroraEvent = event && visibility > 0 && (!preview || seconds < PREVIEW_SECONDS)
+    ? forced ? -1 : event.start
+    : undefined;
+
+  const scale = preview ? previewWindow.duration / PREVIEW_SECONDS : 1;
+  const flow = event && (!forced || preview) ? auroraFlow(event, seconds * scale) : undefined;
+  U.aurora.value = event ? gate * (flow?.strength ?? 1) : 0;
+  U.auroraRibbon.value = flow?.ribbon ?? 1;
+  U.auroraLift.value = flow?.lift ?? 0;
+  U.auroraTime.value = (flow?.motion ?? seconds) / scale;
+}
+
 export function updateEnv(s: WorldState, dt: number) {
   env.time += dt;
   const alt = forcedSun ?? s.sun.altitude;
+  updateAurora(s, alt, dt);
   const day = THREE.MathUtils.smoothstep(alt, -0.12, 0.2);
   const dusk = Math.max(0, 1 - Math.abs(alt - 0.02) / 0.16) * (1 - day * 0.5);
   dirFrom(alt, forcedAz ?? s.sun.azimuth, U.sunDir.value);

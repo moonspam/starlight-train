@@ -4,7 +4,7 @@ import {
   smoothstep, step, texture, time, uniform, uv, vec2, vec3,
 } from 'three/tsl';
 import type { Quality, StationScene } from '../../types';
-import { CLOUD_DUSK, CLOUD_NIGHT, cloudCards, rainbowMaterial } from '../../shaders/cloudSea';
+import { CLOUD_DUSK, CLOUD_NIGHT, cloudCards, cloudMoonlight, rainbowMaterial } from '../../shaders/cloudSea';
 import { U } from '../../shaders/env';
 import { outdoorFog, skyMaterial } from '../../shaders/sky';
 import { farTies, rgb, toon } from '../../shaders/toon';
@@ -67,6 +67,7 @@ function trackPosition(spacing: number) {
 }
 
 function paintedLayer(image: THREE.Texture, radius: number, bottom: number, height: number, cycles: number, cloud = false) {
+  image.wrapT = THREE.ClampToEdgeWrapping;
   const art = image.image as { width: number; height: number };
   const repeats = Math.max(1, Math.round(2 * Math.PI * radius * art.height / (height * art.width)));
   // Moving one whole tile per cycle keeps the timetable's progress wrap invisible.
@@ -76,6 +77,7 @@ function paintedLayer(image: THREE.Texture, radius: number, bottom: number, heig
   const night = sample.rgb.mul(cloud ? CLOUD_NIGHT : vec3(.15, .25, .48));
   const dusk = sample.rgb.mul(cloud ? CLOUD_DUSK : vec3(.98, .51, .41));
   let color = mix(mix(night, sample.rgb, U.day), dusk, U.dusk.mul(.73));
+  if (cloud) color = color.add(cloudMoonlight(sample.rgb));
   color = mix(color, U.horizon, U.rain.mul(cloud ? .53 : .35));
 
   const material = new THREE.MeshBasicNodeMaterial({ side: THREE.BackSide, alphaTest: .35 });
@@ -240,6 +242,7 @@ export function createCloudSea(): StationScene {
         sky.frustumCulled = false;
         root.add(sky);
         const [, , peaks, islands, cloudBank, cliff, moss, viaduct, facade, ...puffs] = textures;
+        for (const puff of puffs) puff.wrapS = puff.wrapT = THREE.ClampToEdgeWrapping;
         clouds = cloudCards(puffs, RAIN_SITES);
         root.add(clouds.root);
         root.add(paintedLayer(peaks, 1530, -124, 194, 1));

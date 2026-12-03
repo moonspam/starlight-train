@@ -1,8 +1,8 @@
 import * as THREE from 'three/webgpu';
 import type { Quality } from '../types';
 import {
-  attribute, cameraPosition, clamp, cos, cross, float, fract, length, mix, normalize,
-  positionLocal, positionWorld, smoothstep, step, texture, uniform, uv, vec2, vec3,
+  attribute, cameraPosition, clamp, cos, cross, dot, float, fract, length, mix, normalize,
+  positionLocal, positionWorld, sin, smoothstep, step, texture, uniform, uv, vec2, vec3,
 } from 'three/tsl';
 import { U } from './env';
 import { outdoorFog } from './sky';
@@ -10,6 +10,20 @@ import { rgb } from './toon';
 
 /** 구름의 밤·노을 색. 앞쪽 구름 카드와 먼 구름 띠(stations/cloudSea.ts의 paintedLayer)가 함께 써서 한 색으로 만난다. */
 export const CLOUD_NIGHT = vec3(.19, .28, .53), CLOUD_DUSK = vec3(1.07, .57, .48);
+
+// The reflected moon direction defines a broad path across both cloud layers.
+export function cloudMoonlight(art: THREE.Node<'vec3'>) {
+  const view = normalize(positionWorld.sub(cameraPosition));
+  const moon = U.moonDir;
+  const azimuth = dot(normalize(view.xz.add(vec2(.0001, 0))), normalize(moon.xz.add(vec2(.0001, 0))));
+  const slope = smoothstep(.08, .55, view.y.add(moon.y).abs()).oneMinus();
+  const path = smoothstep(.78, .995, azimuth).mul(slope);
+  const shimmer = sin(positionWorld.x.mul(.083).add(positionWorld.z.mul(.051)).add(U.drift.mul(.023)))
+    .mul(.22).add(.78);
+  const visible = smoothstep(0, .13, moon.y).mul(U.day.oneMinus()).mul(U.moonIllum.pow(2))
+    .mul(smoothstep(.22, .65, U.cloud).oneMinus()).mul(U.veil.oneMinus());
+  return vec3(.43, .50, .64).mul(art.r.mul(.65).add(.35)).mul(path.mul(shimmer).mul(visible));
+}
 
 export function cloudCards(images: THREE.Texture[], rainSites: readonly (readonly [number, number])[]) {
   const root = new THREE.Group();
@@ -67,7 +81,7 @@ export function cloudCards(images: THREE.Texture[], rainSites: readonly (readonl
     const night = sample.rgb.mul(CLOUD_NIGHT);
     const dusk = sample.rgb.mul(CLOUD_DUSK);
     let color = mix(mix(night, daylight, U.day), dusk, U.dusk.mul(.73));
-    color = mix(color, U.horizon, U.rain.mul(.53));
+    color = mix(color.add(cloudMoonlight(sample.rgb)), U.horizon, U.rain.mul(.53));
     color = outdoorFog(color, .00014);
     material.colorNode = color.add(rgb(0x95baff).mul(stormLight.mul(smoothstep(240, 25, length(positionWorld.sub(cameraPosition))))));
     material.opacityNode = sample.a;

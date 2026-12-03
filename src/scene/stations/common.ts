@@ -35,6 +35,7 @@ export async function ridge(u: F, hy: F, heightM: number, lengthM: number, opts:
   const aspect = (t: THREE.Texture) => { const im = t.image as { width: number; height: number }; return im.width / im.height; };
   const repeat = Math.max(1, Math.round(lengthM / (heightM * aspect(td))));
   const layer = (t: THREE.Texture) => {
+    t.wrapT = THREE.ClampToEdgeWrapping; // Keep the opaque base out of the transparent top mip samples.
     const hT = lengthM / (repeat * aspect(t));
     const c = texture(t, vec2(u.mul(repeat), hy.div(hT)));
     return { rgb: c.rgb, a: c.a.mul(step(0, hy)).mul(step(hy, hT)) };

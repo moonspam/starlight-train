@@ -6,6 +6,7 @@ const { U } = await import('../shaders/env');
 const { updateEnv } = await import('./env');
 
 const at = (weather: WorldState['weather'], intensity: number) => ({
+  now: new Date(0), station: 'wheat',
   weather, intensity, windSpeed: 3, temperature: 8, progress: 0,
   sun: { altitude: 1, azimuth: 0 }, moon: { altitude: 0, azimuth: 0, phase: 0, illumination: 0 },
 }) as WorldState;
