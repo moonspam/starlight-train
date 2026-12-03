@@ -11,11 +11,13 @@ import { cameraEffects, env, LOOP, quality as Q, setQuality as setEnvQuality, sh
 import { disposeTree, gltfLoader, lampsOf, loadTexture, releaseDraco, texUrl, useDraco } from './loader';
 import cabinUrl from './cabin.glb?url';
 import aoUrl from './cabin-ao.webp?url';
+import lampUrl from './cabin-lamp.webp?url';
 import { createConductor } from './conductor';
 import conductorUrl from './conductor-somali.glb?url';
 import ridersUrl from './riders-mh.glb?url';
 import { riderMaterial } from './rider';
 import trainUrl from './train.glb?url';
+import trainAoUrl from './train-ao.webp?url';
 import starUrl from '../../assets/textures/fx/sparkle-star.png';
 import glowUrl from '../../assets/textures/fx/glow-soft.png';
 import smallUrl from '../../assets/textures/fx/sparkle-small.png';
@@ -427,9 +429,16 @@ export function createCabin(): Cabin {
     });
   }
 
+  async function loadLightmap(url: string, color = false) {
+    const map = await loadTexture(url, color, owned);
+    map.wrapS = map.wrapT = THREE.ClampToEdgeWrapping;
+    map.flipY = false; // glTF UV는 위가 0
+    return texture(map, uv(1));
+  }
+
   async function buildInterior() {
     const [
-      cat, people, gltf, ao,
+      cat, people, gltf, ao, lamp,
       [panel, panelN, panelR],
       [trim, trimN, trimR],
       [floor, floorN, floorR],
@@ -439,28 +448,27 @@ export function createCabin(): Cabin {
       [brass, brassN, brassR],
     ] = await Promise.all([
       gltfLoader.loadAsync(conductorUrl), gltfLoader.loadAsync(ridersUrl),
-      gltfLoader.loadAsync(cabinUrl), loadTexture(aoUrl, false, owned),
+      gltfLoader.loadAsync(cabinUrl), loadLightmap(aoUrl), loadLightmap(lampUrl, true),
       loadPbr('wood-panel'), loadPbr('wood-trim'), loadPbr('wood-floor'),
       loadPbr('leather'), loadPbr('cabin-carpet'),
       Promise.all([pbrTex('cabin-ceiling-basecolor', true), pbrTex('cabin-ceiling-roughness', false)]),
       loadPbr('brass'),
     ]);
-    ao.wrapS = ao.wrapT = THREE.ClampToEdgeWrapping;
-    ao.flipY = false; // glTF UV는 위가 0
     const lamps = lampsOf(gltf.scene);
-    const aoN = texture(ao, uv(1)).r;
     const tex = (t: THREE.Texture, meters: number) => texture(t, uv().div(meters)).rgb;
     const texR = (t: THREE.Texture, meters: number) => texture(t, uv().div(meters)).r;
-    const base = { lamps, ao: aoN, interior: true, continuous: true };
+    const shading = { lamps, interior: true, continuous: true };
+    const base = { ...shading, ao: ao.r, lampMap: lamp.rgb.mul(4) }; // 베이크의 -2스톱 복원
+    const trimOpts = {
+      albedo: tex(trim, 0.7).mul(rgb(0xf2d498)),
+      normal: tex(trimN, 0.7), normalScale: 0.8, roughness: texR(trimR, 0.7), gloss: 0.18, shininess: 26,
+    };
     const mats: Record<string, THREE.Material> = {
       wall: toon({
         ...base, albedo: tex(panel, 1.2).mul(rgb(0x944830)),
         normal: tex(panelN, 1.2), normalScale: 0.85, roughness: texR(panelR, 1.2), gloss: 0.16, shininess: 24,
       }),
-      trim: toon({
-        ...base, albedo: tex(trim, 0.7).mul(rgb(0xf2d498)),
-        normal: tex(trimN, 0.7), normalScale: 0.8, roughness: texR(trimR, 0.7), gloss: 0.18, shininess: 26,
-      }),
+      trim: toon({ ...base, ...trimOpts }),
       leather: toon({
         ...base, albedo: mix(rgb(0x241a14), tex(leather, 0.6).mul(0.55), 0.55),
         normal: tex(leatherN, 0.6), normalScale: 0.9, roughness: texR(leatherR, 0.6), gloss: 0.42, shininess: 22, rim: 0.08,
@@ -511,10 +519,12 @@ export function createCabin(): Cabin {
     rearDoor = gltf.scene.getObjectByName('door_rear') ?? null;
     // 뒷문 문설주: 안쪽 벽과 바깥 차체 사이(두께 15cm)에 옆면이 없어서, 테라스에서 돌아보면 그 틈으로 객실이 비치고
     // 문틀 몰딩만 통로에 막대처럼 떠 보였다 → 구멍의 양옆과 위를 판으로 막는다 (문 구멍 ±0.42 × 2.02, build_cabin.py의 DOOR)
+    const jambMat = toon({ ...shading, ...trimOpts });
+    pbrMats.add(jambMat);
     for (const [x, y, turnY, turnX, w, h] of [[-0.425, 1.01, 1, 0, 0.15, 2.04], [0.425, 1.01, -1, 0, 0.15, 2.04], [0, 2.025, 0, 1, 0.85, 0.15]]) {
       const jambGeo = new THREE.PlaneGeometry(w, h);
       ensureTangents(jambGeo);
-      const jamb = new THREE.Mesh(jambGeo, mats.trim);
+      const jamb = new THREE.Mesh(jambGeo, jambMat);
       jamb.position.set(x, y, -3.045);
       jamb.rotation.set(turnX * Math.PI / 2, turnY * Math.PI / 2, 0); // 구멍 안쪽을 보게
       root.add(jamb);
@@ -540,14 +550,14 @@ export function createCabin(): Cabin {
 
   async function buildExterior() {
     const [
-      gltf,
+      gltf, ao,
       [body, bodyN, bodyR],
       [brass, brassN, brassR],
       [iron, ironN, ironR],
       [roof, roofN, roofR],
       [floor, floorN, floorR],
     ] = await Promise.all([
-      gltfLoader.loadAsync(trainUrl),
+      gltfLoader.loadAsync(trainUrl), loadLightmap(trainAoUrl),
       loadPbr('train-body'), loadPbr('brass'), loadPbr('iron'), loadPbr('roof'), loadPbr('wood-floor'),
     ]);
     const P = positionWorld, Nw = normalWorld;
@@ -558,7 +568,7 @@ export function createCabin(): Cabin {
     const bodyShade = mix(float(0.72), float(1.18), smoothstep(-0.3, 1.8, P.y)).mul(float(1).sub(underEave.mul(0.27)));
     const plank = tex(body, 0.55).mul(bodyShade);
     const roofBase = mix(rgb(0x222937), rgb(0x515b6b), smoothstep(0.2, 1, Nw.y));
-    const o = { lamps: lampsOf(gltf.scene), outdoor: true, continuous: true }; // 테라스 등불이 데크·뒷벽을 비춘다
+    const o = { lamps: lampsOf(gltf.scene), ao: ao.r, outdoor: true, continuous: true }; // 테라스 등불이 데크·뒷벽을 비춘다
     const winGlow = glow(0xffc070, 3);
     winGlow.colorNode = rgb(0xffc070).mul(U.lamp.mul(2.6).add(0.4));
     const head = glow(0xfff0c8, 6);

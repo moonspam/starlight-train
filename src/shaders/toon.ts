@@ -69,6 +69,7 @@ interface ToonOpts {
   albedo: N;
   lamps: Lamp[];
   ao?: F;                // 구운 AO 0..1
+  lampMap?: N;           // UV1에 구운 선형 RGB 램프 광량
   normal?: N;            // 탄젠트 공간 법선 맵 0..1 (continuous 전용)
   normalScale?: number;  // 법선 흔들림 세기
   roughness?: F;         // 선형 거칠기 맵 0..1 (continuous 전용)
@@ -96,7 +97,7 @@ export function setToonLow(material: THREE.MeshBasicNodeMaterial, low: boolean) 
 }
 
 export function toon({
-  albedo, lamps, ao, normal, normalScale = 1, roughness, gloss = 0, shininess = 24, glossColor = HOT, rim = 0,
+  albedo, lamps, ao, lampMap, normal, normalScale = 1, roughness, gloss = 0, shininess = 24, glossColor = HOT, rim = 0,
   local = false, lampsZ, outdoor = false, interior = false, continuous = false,
 }: ToonOpts) {
   const P = local ? positionLocal : positionWorld;
@@ -106,6 +107,7 @@ export function toon({
   const shine: F = smooth ? mix(float(4), float(shininess * 2.2), pow(smooth, 2)) : float(shininess);
   const glossVal: F = smooth ? float(gloss).mul(pow(smooth, 2.2).mul(2.4)) : float(gloss);
   const rimVal: F = smooth ? float(rim).mul(mix(float(0.4), float(1.2), smooth)) : float(rim);
+  const baked = continuous && lampMap ? lampMap.mul(U.lamp) : undefined;
 
   const shade = (Nw: N): N => {
     const terms = lamps.map((l) => {
@@ -117,7 +119,7 @@ export function toon({
       return { e: wrap.mul(att).mul(l.power).mul(U.lamp) as F, sp: sp.mul(U.lamp).mul(continuous ? max(dot(Nw, L), 0).mul(l.power) : 1) };
     });
     const zero = float(0) as F;
-    const e = terms.map((t) => t.e).reduce((a, b) => a.add(b), zero);
+    const e = baked ? baked.r : terms.map((t) => t.e).reduce((a, b) => a.add(b), zero);
     const spec = terms.map((t) => t.sp).reduce((a, b) => a.add(b), zero);
 
     // 셀 단계 2개 + 약한 그라데이션, 램프 가까이는 더 뜨겁게
@@ -142,7 +144,8 @@ export function toon({
       base = U.horizon.mul(0.55).add(U.zenith.mul(max(Nw.y, 0).mul(0.35))).add(vec3(1.0, 0.92, 0.8).mul(sunB).mul(0.9));
       moon = vec3(0.25, 0.32, 0.55).mul(moonB.mul(0.5).add(0.15));
     }
-    let light: N = mix(base, LIT, clamp(band, 0, 1)).add(HOT.mul(max(e.sub(0.85), 0).mul(0.35))).add(moon);
+    let light: N = baked ? base.add(baked) : mix(base, LIT, clamp(band, 0, 1)).add(HOT.mul(max(e.sub(0.85), 0).mul(0.35)));
+    light = light.add(moon);
     if (interior) light = light.add(SUN.mul(sunLit)); // 창 모양 햇빛 자국 (셀처럼 또렷하게)
     if (ao) light = mix(light.mul(continuous ? vec3(0.45, 0.43, 0.4) : vec3(0.3, 0.3, 0.45)), light, continuous ? clamp(ao, 0, 1) : smoothstep(0.08, 0.85, ao));
     let out: N = albedo.mul(light);

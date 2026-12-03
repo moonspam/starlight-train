@@ -4,10 +4,12 @@ import { rgb, setToonLow, toon } from '../shaders/toon';
 
 describe('toon PBR options', () => {
   it('toggles normal node on low quality only for continuous materials', () => {
+    const lampMap = vec3(0.8, 0.5, 0.2);
     const continuousMat = toon({
       continuous: true,
       albedo: rgb(0x884422),
       lamps: [],
+      lampMap,
       normal: vec3(0.5, 0.5, 1),
       roughness: float(0.4),
       gloss: 0.2,
@@ -15,6 +17,9 @@ describe('toon PBR options', () => {
     const highNode = continuousMat.colorNode;
     setToonLow(continuousMat, true);
     expect(continuousMat.colorNode).not.toBe(highNode);
+    const lowNodes = new Set();
+    continuousMat.colorNode?.traverse((node) => lowNodes.add(node));
+    expect(lowNodes.has(lampMap)).toBe(true);
     setToonLow(continuousMat, false);
     expect(continuousMat.colorNode).toBe(highNode);
 

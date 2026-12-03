@@ -250,6 +250,34 @@ def uv_maps(merged, lightmap=False):
 
 def bake_ao(merged, out_path, size=2048, distance=0.45, samples=256):
     """선택한 오브젝트의 UV1에 AO를 굽고 WebP(흑백)로 저장한다."""
+    bake_uv1(merged, out_path, 'AO', size, samples, distance=distance)
+
+
+def bake_lamps(merged, out_path, size=2048, samples=128):
+    """L_* 위치에서 직접광과 확산 반사광을 굽는다."""
+    lamps = []
+    for anchor in tuple(coll.objects):
+        if anchor.type != 'EMPTY' or not anchor.name.startswith('L_'):
+            continue
+        light = bpy.data.lights.new(anchor.name, 'POINT')
+        light.color = (1.0, 0.66, 0.36)
+        light.energy = 36 * anchor['power']
+        light.shadow_soft_size = 0.16
+        ob = bpy.data.objects.new(light.name, light)
+        coll.objects.link(ob)
+        ob.location = anchor.location
+        lamps.append(ob)
+    assert lamps, 'No L_* lamp anchors'
+    try:
+        bake_uv1(merged, out_path, 'DIFFUSE', size, samples)
+    finally:
+        for ob in lamps:
+            light = ob.data
+            bpy.data.objects.remove(ob, do_unlink=True)
+            bpy.data.lights.remove(light)
+
+
+def bake_uv1(merged, out_path, kind, size, samples, distance=0.45):
     scene = bpy.context.scene
     scene.render.engine = 'CYCLES'
     try:
@@ -264,26 +292,38 @@ def bake_ao(merged, out_path, size=2048, distance=0.45, samples=256):
     scene.cycles.samples = samples
     scene.world = bpy.data.worlds.new('w')
     scene.world.light_settings.distance = distance  # 가까운 접촉만 어둡게
-    img = bpy.data.images.new('ao', size, size, alpha=False)
-    img.colorspace_settings.name = 'Non-Color'
+    is_lamp = kind == 'DIFFUSE'
+    if is_lamp:
+        scene.world.node_tree.nodes['Background'].inputs['Strength'].default_value = 0
+        scene.cycles.max_bounces = 2
+        scene.cycles.diffuse_bounces = 2
+        scene.render.bake.use_pass_direct = True
+        scene.render.bake.use_pass_indirect = True
+        scene.render.bake.use_pass_color = False
+        scene.view_settings.view_transform = 'Standard'
+        scene.view_settings.exposure = -2  # WebP에 선형 광량 0..4 저장
+    img = bpy.data.images.new(kind, size, size, alpha=False, float_buffer=is_lamp)
+    if not is_lamp:
+        img.colorspace_settings.name = 'Non-Color'
+    targets = []
     for m in MATS.values():
         n = m.node_tree.nodes.new('ShaderNodeTexImage')
         n.image = img
         m.node_tree.nodes.active = n
+        targets.append((m, n))
     for ob in merged:
         ob.data.uv_layers.active_index = 1
     bpy.ops.object.select_all(action='DESELECT')
     for ob in merged:
         ob.select_set(True)
-    bpy.ops.object.bake(type='AO', margin=6, use_clear=True, target='IMAGE_TEXTURES')
+    bpy.ops.object.bake(type=kind, margin=6, use_clear=True, target='IMAGE_TEXTURES')
     s = scene.render.image_settings
     s.file_format = 'WEBP'
     s.quality = 82
     s.color_mode = 'RGB'  # WebP는 흑백 저장을 못 한다
     img.save_render(out_path, scene=scene)
-    for m in MATS.values():  # glb에는 이미지 노드를 넣지 않는다
-        for n in [n for n in m.node_tree.nodes if n.type == 'TEX_IMAGE']:
-            m.node_tree.nodes.remove(n)
+    for m, n in targets:  # glb에는 베이크 대상 노드를 넣지 않는다
+        m.node_tree.nodes.remove(n)
     for ob in merged:
         ob.data.uv_layers.active_index = 0
 

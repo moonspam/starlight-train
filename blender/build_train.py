@@ -1,7 +1,7 @@
 """열차 외관: 객차 겉껍데기(초록 판재 + 놋쇠 띠·리벳) + 앞쪽 탄수차·기관차 (05 구도용). glb로 내보낸다.
 
 실행: blender -b -P blender/build_train.py
-결과: src/scene/train.glb (Draco)
+결과: src/scene/train.glb (Draco), src/scene/train-ao.webp
 
 좌표는 three.js 기준. 객실 내부(build_cabin.py)는 |x|<1.5, z -2.1..2.1 을 차지하고, 이 겉껍데기가 그 바깥을 덮는다.
 진행 방향은 +z (기관차가 출입문 쪽), 큰 창(-z)이 열차 맨 뒤다. 레일 윗면 y=-0.83, 수면 y=-1.0.
@@ -262,5 +262,6 @@ for i, x in enumerate((-RX + 0.02, RX - 0.02)):
     geo.empty(f'L_terrace{i}', (hang[0], hang[1] - 0.18, hang[2] + 0.1), range=4.5, power=1.1)
 
 merged = geo.merge()
-geo.uv_maps(merged + SWAY)
+geo.uv_maps(merged + SWAY, lightmap=True)
+geo.bake_ao(merged + SWAY, os.path.join(geo.ROOT, 'src/scene/train-ao.webp'), size=1024)
 geo.export(OUT)

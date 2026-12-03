@@ -1,7 +1,7 @@
 """열린 객차(통로 + 4인 부스 2개) 내부를 모델링하고 AO(접촉 그림자) 라이트맵을 구워 glb로 내보낸다.
 
 실행: blender -b -P blender/build_cabin.py  (AO 굽기 포함 약 3분)
-결과: src/scene/cabin.glb (Draco), src/scene/cabin-ao.webp
+결과: src/scene/cabin.glb (Draco), src/scene/cabin-ao.webp, src/scene/cabin-lamp.webp
 
 좌표는 three.js 기준(미터, y 위, 큰 창 z=-2 = 열차 맨 뒤, 진행 방향 +z). 벽마다 로컬(u: 벽을 따라, v: 위, w: 안쪽).
 이름 규칙 (src/scene/cabin.ts가 읽는다)
@@ -23,6 +23,7 @@ from geo import B, MATS, box, frame, lathe, new_obj, rrect, slab, sweep, tube  #
 
 OUT_GLB = os.path.join(geo.ROOT, 'src/scene/cabin.glb')
 OUT_AO = os.path.join(geo.ROOT, 'src/scene/cabin-ao.webp')
+OUT_LAMP = os.path.join(geo.ROOT, 'src/scene/cabin-lamp.webp')
 
 W, FRONT, BACK, WALL_H, ARCH, T = 1.4, -3.0, 3.0, 2.3, 0.35, 0.1  # FRONT = 열차 맨 뒤(테라스 쪽)
 R = (W * W + ARCH * ARCH) / (2 * ARCH)          # 천장 아치 반지름
@@ -313,3 +314,4 @@ merged = geo.merge()
 geo.uv_maps(merged + SEPARATE, lightmap=True)
 geo.bake_ao(merged + SEPARATE, OUT_AO)
 geo.export(OUT_GLB)
+geo.bake_lamps(merged + SEPARATE, OUT_LAMP)
