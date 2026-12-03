@@ -315,7 +315,9 @@ renderer.setAnimationLoop((t) => {
   lastFrame = t;
   if (resized) { resized = false; resize(); }
   clock.update(t);
-  const raw = clock.getDelta();
+  // 첫 프레임은 rAF 시각이 Timer를 만든 시각보다 앞서 음수가 나온다. 그대로 두면 첫 화면이 멈춘 채
+  // 탑승이 '첫 화면에서 오는 길'로 잡히지 않아, 누르는 순간 카메라가 가까운 자리로 뚝 끊겨 옮겨 갔다
+  const raw = Math.max(clock.getDelta(), 0);
   const dt = Math.min(raw, 0.1);
   // 프레임이 계속 떨어지면 품질을 한 단계 내린다
   // 멍 모드는 일부러 30fps로 그리니 조절기 표본에서 뺀다 (안 그러면 평상시 품질까지 내려간다)

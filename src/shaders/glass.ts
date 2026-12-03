@@ -119,7 +119,9 @@ export function glassMaterial(wipe?: THREE.Texture) {
   const outsideAlpha = transmitted.add(outsideReflection);
   const outsideColor = warm.mul(transmitted).add(sky.mul(outsideReflection)).div(outsideAlpha);
   m.colorNode = inside.select(insideColor, outsideColor);
-  m.opacityNode = inside.select(insideAlpha, outsideAlpha);
+  // 밖에서 창으로 날아 들어올 때: 유리에 가까워질수록 따뜻한 판을 걷어, 유리를 지나는 순간 화면이 확 바뀌지 않게 한다
+  const approach = smoothstep(0.3, 2.6, cameraPosition.distance(positionWorld));
+  m.opacityNode = inside.select(insideAlpha, outsideAlpha.mul(approach));
   m.mrtNode = mrt({ output, normal: vec4(0, 0, 0, 0) });
   return m;
 }
