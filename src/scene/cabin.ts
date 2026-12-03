@@ -494,18 +494,11 @@ export function createCabin(): Cabin {
     };
     for (const m of Object.values(mats)) if (m instanceof THREE.MeshBasicNodeMaterial) pbrMats.add(m);
     (mats.lamp as THREE.MeshBasicNodeMaterial).colorNode = rgb(0xffc77a).mul(U.lamp.mul(5.8).add(0.2)); // 낮엔 꺼진 듯
-    const rearGlass = glassMaterial();
-    rearGlass.side = THREE.FrontSide; // 문 유리는 얇은 상자: 먼 쪽 면을 뒤에서 보면 '밖에서 본 불 켜진 창'으로 칠해져 밤에 환하게 빛났다
     for (const o of meshesOf(gltf.scene)) {
       ensureTangents(o.geometry);
       const old = o.material as THREE.Material;
       o.material = mats[old.name] ?? mats.wall;
       old.dispose();
-      if (o.name === 'rear_door_glass') { // 뒷문은 맑은 유리: 테라스 너머 멀어지는 선로가 보인다 (앞문은 바로 탄수차라 간유리 그대로)
-        o.material = rearGlass;
-        o.renderOrder = 5;
-        o.layers.set(SPRITE_LAYER);
-      }
     }
     // 내 자리(seat-0)와 처음 시선, 뒷문 경첩
     const seat = gltf.scene.getObjectByName('seat-0');
@@ -648,6 +641,21 @@ export function createCabin(): Cabin {
       addDrops(glass);
     });
     const plain = glassMaterial();
+    // 뒷문 유리: 간유리 상자를 감추고, 옆 창과 같은 맑은 판(빗방울 포함)을 문짝에 단다. 문이 열리면 함께 돈다.
+    // 상자의 얇은 축(로컬 y)이 객실 쪽(월드 +z)이라 판을 x축으로 -90° 돌려 그쪽을 보게 한다 (앞문은 바로 탄수차라 간유리 그대로)
+    const doorBox = root.getObjectByName('rear_door_glass');
+    if (doorBox?.parent) {
+      doorBox.visible = false;
+      const g = new THREE.Mesh(new THREE.PlaneGeometry(0.6, 0.62), plain);
+      g.position.copy(doorBox.position).add(new THREE.Vector3(0, -0.05, -1.55));
+      g.rotation.x = -Math.PI / 2;
+      g.renderOrder = 5;
+      g.layers.set(SPRITE_LAYER);
+      doorBox.parent.add(g);
+      addDrops(g);
+      raindrops.at(-1)!.removeFromParent();
+      doorBox.parent.add(raindrops.at(-1)!); // 빗방울도 문짝을 따라 돈다
+    }
     for (const p of PANES) {
       const g = new THREE.Mesh(roundedRect(...p.r), plain);
       g.position.set(p.x, 0, p.z);
