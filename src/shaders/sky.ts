@@ -1,7 +1,7 @@
 // 하늘 돔 (TSL). 해 고도로 낮·노을·밤 색을 잇고, 해·달(위상)·별·은하수·손그림풍 구름·안개를 그린다.
 import * as THREE from 'three/webgpu';
 import {
-  Fn, If, asin, cameraPosition, clamp, cos, cross, dot, texture, uv, exp, float, floor, fract, hash, length, max, mix, mx_fractal_noise_float, normalize,
+  Fn, If, asin, atan, cameraPosition, clamp, cos, cross, dot, texture, uv, exp, float, floor, fract, hash, length, max, mix, mx_fractal_noise_float, normalize,
   positionLocal, positionWorld, pow, sin, smoothstep, sqrt, step, time, vec2, vec3,
 } from 'three/tsl';
 import { U } from './env';
@@ -36,17 +36,20 @@ const NIGHT_U = 0.25; // 그림 가운데(은하수 꼭대기)가 남쪽(-z, 테
 const aurora = Fn(([d]: [N]) => {
   const light = vec3(0).toVar();
   If(U.aurora.greaterThan(0), () => {
-    const x = d.x;
+    const x = atan(d.x, d.z);
+    const center = smoothstep(0, .85, d.z);
     const t = U.auroraTime.mul(.045);
     const base = sin(x.mul(9).add(t)).mul(.037)
-      .add(sin(x.mul(17).sub(t.mul(.61))).mul(.024)).add(.18);
+      .add(sin(x.mul(17).sub(t.mul(.61))).mul(.024))
+      .mul(mix(.6, 1, center)).add(mix(.10, .18, center));
     const y = d.y.sub(base);
     const folds = sin(x.mul(72).add(sin(x.mul(16).sub(t)).mul(2)));
     const rays = sin(x.mul(235).add(folds.mul(2)).add(t.mul(1.6))).mul(.22)
       .add(folds.mul(.16)).add(.62);
-    const height = folds.mul(.065).add(.24);
+    const height = folds.mul(.065).add(mix(.19, .24, center));
     const curtain = smoothstep(-.035, .015, y).mul(smoothstep(0, 1, y.div(height)).oneMinus());
-    const north = smoothstep(.42, .85, d.z).mul(smoothstep(.26, .75, x.abs()).oneMinus());
+    // The default seat looks diagonally rearward, so the side curtains fade past the windows.
+    const north = smoothstep(-.72, -.12, d.z).mul(mix(.62, 1, center));
     const emerald = mix(vec3(.028, .32, .13), vec3(.032, .21, .29), folds.mul(.5).add(.5));
     const color = mix(emerald, vec3(.18, .053, .29), smoothstep(.065, .21, y));
     light.assign(color.mul(curtain.mul(north).mul(rays).mul(U.aurora)));

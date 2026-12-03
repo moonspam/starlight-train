@@ -15,13 +15,14 @@ export const CLOUD_NIGHT = vec3(.19, .28, .53), CLOUD_DUSK = vec3(1.07, .57, .48
 export function cloudMoonlight(art: THREE.Node<'vec3'>) {
   const view = normalize(positionWorld.sub(cameraPosition));
   const moon = U.moonDir;
-  const reflection = vec3(moon.x, moon.y.negate(), moon.z);
-  const path = smoothstep(.85, .995, dot(view, reflection));
+  const azimuth = dot(normalize(view.xz.add(vec2(.0001, 0))), normalize(moon.xz.add(vec2(.0001, 0))));
+  const slope = smoothstep(.08, .55, view.y.add(moon.y).abs()).oneMinus();
+  const path = smoothstep(.78, .995, azimuth).mul(slope);
   const shimmer = sin(positionWorld.x.mul(.083).add(positionWorld.z.mul(.051)).add(U.drift.mul(.023)))
-    .mul(.17).add(.83);
+    .mul(.22).add(.78);
   const visible = smoothstep(0, .13, moon.y).mul(U.day.oneMinus()).mul(U.moonIllum.pow(2))
     .mul(smoothstep(.22, .65, U.cloud).oneMinus()).mul(U.veil.oneMinus());
-  return vec3(.13, .19, .31).mul(art.r).mul(path.mul(shimmer).mul(visible));
+  return vec3(.43, .50, .64).mul(art.r.mul(.65).add(.35)).mul(path.mul(shimmer).mul(visible));
 }
 
 export function cloudCards(images: THREE.Texture[], rainSites: readonly (readonly [number, number])[]) {
