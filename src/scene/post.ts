@@ -31,12 +31,12 @@ export function createPost(renderer: THREE.WebGPURenderer, scene: THREE.Scene, c
     let g: THREE.Node<'vec3'> = mix(vec3(lum, lum, lum), c, gSat);
     g = g.mul(pow(max(lum, 1e-4).div(0.18), gCon.sub(1))).mul(gExp).mul(gTint);
     const d = uv().sub(0.5).mul(vec2(1, 0.85)).length();
-    const v = g.mul(float(1).sub(smoothstep(0.3, 0.85, d).mul(0.5)));
+    const v = g.mul(float(1).sub(smoothstep(0.3, 0.85, d).mul(0.28)));
     const mapped = renderOutput(vec4(v, 1), THREE.NeutralToneMapping, THREE.SRGBColorSpace);
     // FXAA 입력 RTT를 직접 만들어 두고 품질을 바꿀 때 함께 해제한다 (fxaa()가 내부에서 만들면 누수)
     const fxaaInput = aa ? rtt(mapped) : undefined;
     const rgb = fxaaInput ? (fxaa(fxaaInput) as unknown as THREE.Node<'vec4'>).rgb : mapped.rgb;
-    const finalNode = vec4(rgb.add(rand(uv().mul(screenSize)).sub(0.5).mul(0.018)), 1);
+    const finalNode = vec4(rgb.add(rand(uv().mul(screenSize)).sub(0.5).mul(0.006)), 1);
     return { finalNode, fxaaInput };
   };
   function build(quality: Quality) {
@@ -69,7 +69,7 @@ export function createPost(renderer: THREE.WebGPURenderer, scene: THREE.Scene, c
       // 선로 높이의 먹선은 침목 간격이 몇 px로 좁아지면 옅어진다 (달릴 때 깜빡인다)
       const point = worldMatrix.mul(vec4(getViewPosition(uv(), dep.sample(uv()).x, invProjection), 1)).xyz;
       const calm = max(smoothstep(-0.8, -0.7, point.y), tiesClear(worldMatrix.mul(vec4(0, 0, 0, 1)).xyz.sub(point)));
-      const edge = max(smoothstep(0.03, 0.12, lap), smoothstep(0.35, 0.75, nd)).mul(0.65).mul(distFade).mul(offCard).mul(calm);
+      const edge = max(smoothstep(0.03, 0.12, lap), smoothstep(0.35, 0.75, nd)).mul(0.25).mul(distFade).mul(offCard).mul(calm);
       const inked = vec4(mix(col.rgb, INK, edge), 1);
 
       glowNode = bloom(inked, 0.3, 0.25, 0.9);

@@ -2,7 +2,7 @@
 // Blender에서 구운 AO(접촉 그림자) 라이트맵을 곱한다. WebGPU·WebGL2 결과가 같다.
 import * as THREE from 'three/webgpu';
 import {
-  abs, cameraPosition, clamp, dot, float, max, mix, modelWorldMatrix, normalLocal, normalWorld, normalize, output, positionLocal,
+  abs, cameraPosition, clamp, dot, float, max, mix, normalLocal, normalWorld, normalize, output, positionLocal,
   positionWorld, pow, smoothstep, uniform, vec3, vec4,
 } from 'three/tsl';
 import { U } from './env';
@@ -65,6 +65,7 @@ export function sunPatch(P: N): F {
 export const sunAmount = () => U.day.mul(float(1).sub(U.cloud.mul(0.75))).mul(float(1).sub(U.rain.mul(0.9)));
 
 interface ToonOpts {
+  continuous?: boolean; // 열차만 연속 명암·광택, 역은 기존 셀 스타일 유지
   albedo: N;
   lamps: Lamp[];
   ao?: F;                // 구운 AO 0..1
@@ -78,7 +79,7 @@ interface ToonOpts {
   interior?: boolean;    // 객실 안: 낮엔 창 모양 햇빛 자국과 창에서 멀수록 어두운 하늘빛
 }
 
-export function toon({ albedo, lamps, ao, gloss = 0, shininess = 24, glossColor = HOT, rim = 0, local = false, lampsZ, outdoor = false, interior = false }: ToonOpts) {
+export function toon({ albedo, lamps, ao, gloss = 0, shininess = 24, glossColor = HOT, rim = 0, local = false, lampsZ, outdoor = false, interior = false, continuous = false }: ToonOpts) {
   const P = local ? positionLocal : positionWorld;
   const Nw = normalize(local ? normalLocal : normalWorld);
   const V = normalize(cameraPosition.sub(positionWorld));
@@ -87,16 +88,16 @@ export function toon({ albedo, lamps, ao, gloss = 0, shininess = 24, glossColor 
     const d = vec3(l.pos.x, l.pos.y, lampsZ ? lampsZ.add(l.pos.z) : l.pos.z).sub(P);
     const L = normalize(d);
     const att: F = pow(clamp(float(1).sub(d.length().div(l.range)), 0, 1), 2.0); // 램프 둘레만 밝게
-    const wrap: F = dot(Nw, L).mul(0.5).add(0.5); // half-lambert: 부드러운 셀 경계
+    const wrap: F = continuous ? clamp(dot(Nw, L).mul(0.75).add(0.25), 0, 1) : dot(Nw, L).mul(0.5).add(0.5); // half-lambert: 부드러운 셀 경계
     const sp: F = pow(max(dot(Nw, normalize(L.add(V))), 0), shininess).mul(att);
-    return { e: wrap.mul(att).mul(l.power).mul(U.lamp) as F, sp: sp.mul(U.lamp) };
+    return { e: wrap.mul(att).mul(l.power).mul(U.lamp) as F, sp: sp.mul(U.lamp).mul(continuous ? max(dot(Nw, L), 0).mul(l.power) : 1) };
   });
   const zero = float(0) as F;
   const e = terms.map((t) => t.e).reduce((a, b) => a.add(b), zero);
   const spec = terms.map((t) => t.sp).reduce((a, b) => a.add(b), zero);
 
   // 셀 단계 2개 + 약한 그라데이션, 램프 가까이는 더 뜨겁게
-  const band = smoothstep(0.16, 0.24, e).mul(0.3).add(smoothstep(0.5, 0.58, e).mul(0.3)).add(clamp(e, 0, 1).mul(0.4));
+  const band = continuous ? clamp(e.mul(1.1), 0, 1) : smoothstep(0.16, 0.24, e).mul(0.3).add(smoothstep(0.5, 0.58, e).mul(0.3)).add(clamp(e, 0, 1).mul(0.4));
   // 창으로 들어오는 하늘빛: 창(앞 -z, 옆 ±x)을 향한 면이 더 받는다. 낮의 주 조명.
   const facing = max(Nw.z.negate(), 0).mul(0.45).add(abs(Nw.x).mul(0.3)).add(max(Nw.y, 0).mul(0.15)).add(0.35);
   let skyFill: N = U.sky.mul(facing).mul(U.day.mul(2.6).add(1.6)); // 낮엔 창빛이 주 조명
@@ -106,28 +107,34 @@ export function toon({ albedo, lamps, ao, gloss = 0, shininess = 24, glossColor 
     let prox: F = float(0);
     for (const c of WINDOW_CENTERS) prox = max(prox, smoothstep(2.8, 0.4, P.sub(vec3(c[0], c[1], c[2])).length()));
     skyFill = skyFill.mul(mix(float(1), prox.mul(0.85).add(0.3), U.day));
-    sunLit = sunPatch(P).mul(smoothstep(0.0, 0.12, dot(Nw, U.sunDir))).mul(sunAmount());
+    sunLit = sunPatch(P).mul(continuous ? max(dot(Nw, U.sunDir), 0) : smoothstep(0.0, 0.12, dot(Nw, U.sunDir))).mul(sunAmount());
   }
   let base: N = SHADOW.mul(float(1).sub(U.day)).add(skyFill);
   let moon: N = MOON.mul(max(Nw.z.negate(), 0).mul(0.22).add(0.03).mul(float(1).sub(U.day)));
   if (outdoor) {
     // 하늘빛 + 해(낮) + 달빛(밤), 셀 단계로
-    const sunB = smoothstep(0.0, 0.08, dot(Nw, U.sunDir)).mul(0.7).add(0.3).mul(U.day);
-    const moonB = smoothstep(0.0, 0.1, dot(Nw, U.moonDir)).mul(U.moonIllum).mul(float(1).sub(U.day));
+    const sunB = (continuous ? max(dot(Nw, U.sunDir), 0) : smoothstep(0.0, 0.08, dot(Nw, U.sunDir))).mul(0.7).add(0.3).mul(continuous ? sunAmount() : U.day);
+    const moonB = (continuous ? max(dot(Nw, U.moonDir), 0) : smoothstep(0.0, 0.1, dot(Nw, U.moonDir))).mul(U.moonIllum).mul(float(1).sub(U.day));
     base = U.horizon.mul(0.55).add(U.zenith.mul(max(Nw.y, 0).mul(0.35))).add(vec3(1.0, 0.92, 0.8).mul(sunB).mul(0.9));
     moon = vec3(0.25, 0.32, 0.55).mul(moonB.mul(0.5).add(0.15));
   }
   let light: N = mix(base, LIT, clamp(band, 0, 1)).add(HOT.mul(max(e.sub(0.85), 0).mul(0.35))).add(moon);
   if (interior) light = light.add(SUN.mul(sunLit)); // 창 모양 햇빛 자국 (셀처럼 또렷하게)
-  if (ao) light = mix(light.mul(vec3(0.3, 0.3, 0.45)), light, smoothstep(0.08, 0.85, ao)); // 접촉 그림자는 차갑게
+  if (ao) light = mix(light.mul(continuous ? vec3(0.45, 0.43, 0.4) : vec3(0.3, 0.3, 0.45)), light, continuous ? clamp(ao, 0, 1) : smoothstep(0.08, 0.85, ao));
   let out: N = albedo.mul(light);
-  if (gloss > 0) out = out.add(glossColor.mul(smoothstep(0.3, 0.42, spec).mul(gloss)));
-  if (interior && gloss > 0.5) { // 햇빛 받은 놋쇠 반짝임
+  if (gloss > 0) out = out.add(glossColor.mul((continuous ? clamp(spec, 0, 1) : smoothstep(0.3, 0.42, spec)).mul(gloss)));
+  if (continuous && gloss > 0 && (interior || outdoor)) {
+    // 태양 반사도 빛을 향한 면에서만, 구름·비·밤에는 함께 약해진다.
+    const direct = interior ? sunLit : max(dot(Nw, U.sunDir), 0).mul(sunAmount());
+    const glint = pow(max(dot(Nw, normalize(U.sunDir.add(V))), 0), shininess).mul(direct);
+    out = out.add(glossColor.mul(glint).mul(gloss * 0.8));
+  } else if (interior && gloss > 0.5) { // 기존 셀 스타일의 놋쇠 반짝임
     const glint = smoothstep(0.55, 0.7, pow(max(dot(Nw, normalize(U.sunDir.add(V))), 0), 60)).mul(sunLit);
     out = out.add(vec3(1, 0.97, 0.88).mul(glint).mul(gloss * 2.5));
   }
   if (rim > 0) {
-    const r = smoothstep(0.55, 0.75, float(1).sub(max(dot(Nw, V), 0))).mul(clamp(e, 0, 1));
+    const fresnel = float(1).sub(max(dot(Nw, V), 0));
+    const r = (continuous ? pow(fresnel, 3) : smoothstep(0.55, 0.75, fresnel)).mul(clamp(e, 0, 1));
     out = out.add(HOT.mul(r.mul(rim)));
   }
 
@@ -168,11 +175,3 @@ export function farTies<T extends THREE.NodeMaterial>(m: T): T {
   return m;
 }
 
-/** inverted-hull 외곽선: 매끄럽게 합친 법선 방향으로, 카메라 거리에 비례해 부풀린 뒷면 */
-export function hullMaterial(widthPx: number) {
-  const m = new THREE.MeshBasicNodeMaterial({ side: THREE.BackSide });
-  m.colorNode = INK;
-  const wp = modelWorldMatrix.mul(vec4(positionLocal, 1)).xyz;
-  m.positionNode = positionLocal.add(normalLocal.mul(wp.sub(cameraPosition).length().mul(inkPx).mul(widthPx)));
-  return m;
-}

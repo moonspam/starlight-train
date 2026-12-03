@@ -4,7 +4,6 @@ import {
   abs, cos, float, hash, instanceIndex, instancedBufferAttribute, length, mix, mrt, mx_noise_float, output, positionLocal, positionWorld, sin, smoothstep,
   time, uniform, uv, vec2, vec3, vec4,
 } from 'three/tsl';
-import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { U } from '../shaders/env';
 import { rgb, sunAmount, sunPatch } from '../shaders/toon';
 
@@ -35,16 +34,6 @@ export function meshesOf(root: THREE.Object3D) {
   return out;
 }
 
-/** ink_ 메시에 inverted-hull 외곽선을 붙인다 */
-export function addHull(m: THREE.Mesh, hull: THREE.Material) {
-  const g = m.geometry.clone();
-  for (const k of Object.keys(g.attributes)) if (k !== 'position') g.deleteAttribute(k);
-  const smooth = mergeVertices(g, 1e-4);
-  smooth.computeVertexNormals();
-  const h = new THREE.Mesh(smooth, hull);
-  h.name = 'hull';
-  m.add(h);
-}
 
 /** 낮 햇빛 줄기 (high): 부스 큰 창 모양 그대로 해 반대 방향으로 늘인 가산 기둥 */
 export function sunBeams() {

@@ -5,7 +5,7 @@ import { abs, clamp, float, mix, normalWorld, positionWorld, smoothstep, texture
 import type { Cabin, CameraMode, Quality, Stroke, WorldState } from '../types';
 import { U } from '../shaders/env';
 import { fogMode, fogRegrow, frostedDoor, glassMaterial, raindropMaterial } from '../shaders/glass';
-import { glow, hullMaterial, inkPx, rgb, toon } from '../shaders/toon';
+import { glow, inkPx, rgb, toon } from '../shaders/toon';
 import { splitAcrossDoor } from './doorway';
 import { cameraEffects, env, LOOP, quality as Q, setQuality as setEnvQuality, shared, updateEnv } from './env';
 import { disposeTree, gltfLoader, lampsOf, loadTexture, releaseDraco, texUrl, useDraco } from './loader';
@@ -19,7 +19,7 @@ import trainUrl from './train.glb?url';
 import starUrl from '../../assets/textures/fx/sparkle-star.png';
 import glowUrl from '../../assets/textures/fx/glow-soft.png';
 import smallUrl from '../../assets/textures/fx/sparkle-small.png';
-import { addHull, dust, makeSlot, MAX_STARS, meshesOf, rainStreaks, roundedRect, sampleTrip, type Slot, SPRITE_LAYER, sunBeams } from './cabinParts';
+import { dust, makeSlot, MAX_STARS, meshesOf, rainStreaks, roundedRect, sampleTrip, type Slot, SPRITE_LAYER, sunBeams } from './cabinParts';
 import { createStardust, type Stardust } from './stardust';
 
 // 내 자리 = 부스 A 창가 (glb의 seat-0 노드로 덮어쓴다). 처음 시선은 창 쪽 대각선.
@@ -33,7 +33,6 @@ const TERRACE_POS = new THREE.Vector3(0.15, 1.58, -3.6); // 데크 안쪽에 서
 const TERRACE_PATH = [new THREE.Vector3(0, 1.6, -1.6), new THREE.Vector3(0, 1.6, -2.7), new THREE.Vector3(0.05, 1.6, -3.3)];
 const DRAG = 0.004; // rad/px
 const PITCH = THREE.MathUtils.degToRad(30);
-const HULL_PX = 1.6;
 // 화면 비율 대응: 세로 시야 tan은 최소 0.625(64°), 가로 시야 tan은 최소 0.55(큰 창 + 여백)
 const V_TAN = Math.tan(THREE.MathUtils.degToRad(36)); // 부스 창가는 가까워서 조금 넓게 (세로 72°)
 const H_TAN_MIN = 0.55;
@@ -125,7 +124,6 @@ export function createCabin(): Cabin {
   let rearDoor: THREE.Object3D | null = null;
   const lanterns: THREE.Object3D[] = [];
   let lookYaw = 0, lookPitch = 0; // 테라스 둘러보기
-  const hulls: THREE.Object3D[] = [];
   const owned = new Set<THREE.Texture>(); // 이 객실이 불러온 텍스처 (dispose 때 해제)
   const spriteMRT = new Map<THREE.NodeMaterial, THREE.NodeMaterial["mrtNode"]>();
   const sunlight = new THREE.Group();
@@ -141,7 +139,6 @@ export function createCabin(): Cabin {
     const next = Q.value;
     if (appliedQuality === next) return;
     const low = next === "low";
-    hulls.forEach((h) => { h.visible = !low; });
     sunlight.visible = next === "high";
     if (plume) {
       plume.setQuality(next);
@@ -415,28 +412,26 @@ export function createCabin(): Cabin {
     const lamps = lampsOf(gltf.scene);
     const aoN = texture(ao, uv(1)).r;
     const tex = (t: THREE.Texture, meters: number) => texture(t, uv().div(meters)).rgb;
-    const base = { lamps, ao: aoN, interior: true };
+    const base = { lamps, ao: aoN, interior: true, continuous: true };
     const mats: Record<string, THREE.Material> = {
       wall: toon({ ...base, albedo: tex(panel, 1.2).mul(rgb(0x9a6058)) }),         // 붉은 마호가니 판
-      trim: toon({ ...base, albedo: tex(trim, 0.7).mul(0.45), gloss: 0.12 }),        // 짙은 결 몰딩
-      leather: toon({ ...base, albedo: mix(rgb(0x1a100b), tex(leather, 0.6).mul(0.35), 0.35), gloss: 0.55, shininess: 14, rim: 0.3 }),
+      trim: toon({ ...base, albedo: tex(trim, 0.7).mul(0.6), gloss: 0.12 }),        // 짙은 결 몰딩
+      leather: toon({ ...base, albedo: mix(rgb(0x241a14), tex(leather, 0.6).mul(0.55), 0.5), gloss: 0.4, shininess: 20, rim: 0.08 }),
       brass: toon({ ...base, albedo: rgb(0xc9a04e), gloss: 1.1, shininess: 28, glossColor: rgb(0xfff2cc), rim: 0.15 }),
       ceiling: toon({ ...base, albedo: mix(rgb(0xd8c49a), tex(ceiling, 0.85), 0.65) }),
-      floor: toon({ ...base, albedo: tex(trim, 0.9).mul(0.22) }),
+      floor: toon({ ...base, albedo: tex(trim, 0.9).mul(0.34) }),
       carpet: toon({ ...base, albedo: mix(rgb(0x5a1e1c), tex(carpet, 0.35), 0.75) }),
       paper: toon({ ...base, albedo: rgb(0xeee4cc) }),
       book: toon({ ...base, albedo: rgb(0x5a4a28) }),
-      suitcase: toon({ ...base, albedo: tex(leather, 0.4).mul(rgb(0xe0a070)), gloss: 0.3, rim: 0.2 }),
+      suitcase: toon({ ...base, albedo: tex(leather, 0.4).mul(rgb(0xe0a070)), gloss: 0.3, rim: 0.08 }),
       lamp: glow(0xffc77a, 6),
       doorGlass: frostedDoor(),
     };
     (mats.lamp as THREE.MeshBasicNodeMaterial).colorNode = rgb(0xffc77a).mul(U.lamp.mul(5.8).add(0.2)); // 낮엔 꺼진 듯
-    const hull = hullMaterial(HULL_PX);
-    for (const o of meshesOf(gltf.scene)) { // 먼저 모아 두고 바꾼다 (외곽선 자식이 다시 순회되지 않게)
+    for (const o of meshesOf(gltf.scene)) {
       const old = o.material as THREE.Material;
       o.material = mats[old.name] ?? mats.wall;
       old.dispose();
-      if (o.name.startsWith('ink_')) addHull(o, hull);
     }
     // 내 자리(seat-0)와 처음 시선, 뒷문 경첩
     const seat = gltf.scene.getObjectByName('seat-0');
@@ -488,7 +483,7 @@ export function createCabin(): Cabin {
     const underEave = smoothstep(2.1, 2.55, P.y).mul(smoothstep(3.3, 2.9, abs(P.z)));
     const grainTone = clamp(texture(grain, vec2(along, P.y).div(0.55)).r.sub(0.5).mul(3).add(1), 0.9, 1.1);
     const plank = paint.mul(float(1).sub(groove.mul(0.23)).sub(underEave.mul(0.27))).mul(grainTone);
-    const o = { lamps: lampsOf(gltf.scene), outdoor: true }; // 테라스 등불이 데크·뒷벽을 비춘다
+    const o = { lamps: lampsOf(gltf.scene), outdoor: true, continuous: true }; // 테라스 등불이 데크·뒷벽을 비춘다
     const winGlow = glow(0xffc070, 3);
     winGlow.colorNode = rgb(0xffc070).mul(U.lamp.mul(2.6).add(0.4));
     const head = glow(0xfff0c8, 6);
@@ -505,7 +500,6 @@ export function createCabin(): Cabin {
       railing: toon({ ...o, albedo: rgb(0xa18243), gloss: 0.12, shininess: 10 }),
       lantern: (() => { const g = glow(0xffc77a, 5); g.colorNode = rgb(0xffc77a).mul(U.lamp.mul(4.5).add(1.2)); return g; })(),
     };
-    const hull = hullMaterial(HULL_PX);
     const chimney = new THREE.Vector3(0, 3, 12.6);
     gltf.scene.updateMatrixWorld(true);
     gltf.scene.getObjectByName('P_chimney')?.getWorldPosition(chimney);
@@ -513,7 +507,6 @@ export function createCabin(): Cabin {
       const old = ob.material as THREE.Material;
       ob.material = mats[old.name] ?? mats.body;
       old.dispose();
-      if (ob.name.startsWith('ink_')) addHull(ob, hull);
     }
     gltf.scene.traverse((ob) => { if (ob.name.startsWith('sway_')) lanterns.push(ob); });
     const [starTex, glowTex, smallTex] = await Promise.all([
@@ -648,8 +641,8 @@ export function createCabin(): Cabin {
       if (rearDoor) {
         root.updateMatrixWorld(true);
         for (const mesh of meshesOf(root)) {
-          // 외곽선은 본체와 형상을 나눠 쓴다. 문짝 자신은 문틀에 살짝 겹쳐 있어 걸리지만 자를 것이 아니다
-          if (mesh.name === 'hull' || mesh.name.startsWith('ink_') || rearDoor.getObjectById(mesh.id)) continue;
+          // 가구·창틀과 문짝은 문간을 가로지르는 띠가 아니다.
+          if (mesh.name.startsWith('ink_') || rearDoor.getObjectById(mesh.id)) continue;
           const piece = splitAcrossDoor(mesh, DOORWAY);
           if (piece) rearDoor.attach(piece);
         }
@@ -658,7 +651,6 @@ export function createCabin(): Cabin {
       sunlight.add(sunBeams(), dust(240));
       root.add(sunlight);
       root.traverse((o) => {
-        if (o.name === 'hull') hulls.push(o);
         if (o instanceof THREE.Mesh || o instanceof THREE.Sprite || o instanceof THREE.Line) {
           const material = o.material;
           if (material instanceof THREE.NodeMaterial && material.mrtNode) spriteMRT.set(material, material.mrtNode);
