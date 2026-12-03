@@ -165,12 +165,18 @@ for x in (-17.35, -10.99):
         box(S, 'lower mullion', 'wood', (.08, 1.75, .065), (x + direction * .36, 1.21, z), .009)
         box(S, 'window sill', 'trim', (.31, .12, 1.78), (x + direction * .24, .23, z), .025)
         box(S, 'window crossbar', 'wood', (.07, .055, 1.27), (x + direction * .36, 1.33, z), .008)
+# 기둥은 바닥(-0.445)에서 처마 밑(약 2.45)까지, 처마에 5cm 박히게
 for z in (-7.9, -4.65, -1.35, 1.9):
-    box(S, 'canopy post', 'wood', (.18, 3.21, .18), (-8.45, 1.16, z), .04)
+    box(S, 'canopy post', 'wood', (.18, 2.945, .18), (-8.45, 1.0275, z), .04)
     box(S, 'canopy stone foot', 'trim', (.32, .38, .32), (-8.45, -.20, z), .045)
     geo.tube(S, 'canopy brace', 'wood', [(-8.45, 2.13, z), (-8.98, 2.54, z)], .065, up=(0, 0, 1))
 canopy = box(S, 'sloped canopy eaves', 'roof', (3.12, .22, 10.2), (-9.55, 2.64, -3), .08)
+# 처마를 선로 쪽으로 기울인다. 물체 원점이 월드 원점이라 그냥 돌리면 처마가 0.7m 떠올라 기둥과 떨어진다 → 처마 가운데를 제자리에 둔다
+eaves_center = Vector((-9.55, 2.64, -3))
+before = canopy.matrix_world @ eaves_center
 canopy.rotation_euler.y = .075
+bpy.context.view_layer.update()
+canopy.location += before - canopy.matrix_world @ eaves_center
 
 first_tower_part = len(geo.objects)
 tower = (-16, -.42, 6)
