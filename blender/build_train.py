@@ -97,6 +97,7 @@ for i in range(NA):
     f.normal_update()
     if f.normal.dot(f.calc_center_median() - Vector((0, RC, f.calc_center_median().z))) < 0:
         f.normal_flip()
+bmesh.ops.solidify(bm, geom=bm.faces[:], thickness=0.035)  # 두께가 없으면 아래(처마 밑)에서 보면 지붕이 사라진다
 geo.new_obj('ink_roof', bm, 'roof', frame((0, 0, 0), (1, 0, 0), (0, 0, 1)))
 ROOM = frame((0, 0, 0), (1, 0, 0), (0, 0, 1))
 for x in (-1, 1):
@@ -160,6 +161,7 @@ for i in range(16):
     f.normal_update()
     if f.normal.y < 0:
         f.normal_flip()
+bmesh.ops.solidify(cab_roof, geom=cab_roof.faces[:], thickness=0.035)  # 뒤·아래에서 보면 판이 사라지지 않게
 geo.new_obj('ink_cabroof', cab_roof, 'roof', ROOM)
 box(ROOM, 'cab_band', 'brass', (2.62, 0.07, CZ1 - CZ0 + 0.02), (0, 0.9, (CZ0 + CZ1) / 2), 0.01)
 

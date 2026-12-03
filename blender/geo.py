@@ -157,6 +157,8 @@ def lathe(fr, name, mat, profile, center, seg=24, closed_profile=False):
             if f.normal.dot(f.calc_center_median() - ref) < 0:
                 f.normal_flip()
     bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-5)
+    if closed_profile:  # 닫힌 회전체는 진짜 바깥으로. 위 중심 비교는 오목한 단면(탁자 발 윗면, 찻잔 안쪽)에서 거꾸로 나온다
+        bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
     return new_obj(name, bm, mat, fr)
 
 

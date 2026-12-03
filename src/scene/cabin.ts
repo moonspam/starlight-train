@@ -482,6 +482,7 @@ export function createCabin(): Cabin {
         ...base, albedo: mix(rgb(0x5a1e1c), tex(carpet, 0.35), 0.75),
         normal: tex(carpetN, 0.35), normalScale: 0.75, roughness: texR(carpetR, 0.35), gloss: 0.04, shininess: 10,
       }),
+      coffee: toon({ ...base, albedo: rgb(0x2a160c), gloss: 0.6, shininess: 40 }), // 찻잔 속 커피 (build_cabin.py)
       paper: toon({ ...base, albedo: rgb(0xeee4cc) }),
       book: toon({ ...base, albedo: rgb(0x5a4a28) }),
       suitcase: toon({
