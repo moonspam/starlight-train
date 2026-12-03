@@ -34,26 +34,30 @@ export interface SkyTextures { night?: THREE.Texture; clouds?: THREE.Texture }
 const NIGHT_U = 0.25; // 그림 가운데(은하수 꼭대기)가 남쪽(-z, 테라스 정면)에, 양 끝 줄기는 동·서(부스 창)에 오게
 
 function ribbon(x: F, altitude: F, north: F, t: F, back: boolean): N {
-  const phase = back ? -1.25 : .18;
-  const sweep = x.mul(back ? 2.2 : 2.75).add(phase).add(t.mul(back ? -.31 : .46));
-  const base = mix(.14, .19, north).add(back ? .205 : 0)
-    .add(cos(sweep).mul(back ? .082 : .113))
-    .add(sin(x.mul(4.1).sub(t.mul(.37)).add(phase)).mul(.018));
+  const phase = back ? -1.35 : 1.09;
+  const flow = x.add(t.mul(back ? -.24 : .33));
+  const sweep = flow.mul(back ? 2.15 : 2.43).add(phase);
+  const turn = smoothstep(-1.1, 1, flow).mul(back ? -.115 : .105);
+  // Lift the eastern tail over the mountains seen from the initial seat.
+  const eastRise = back ? float(0) : smoothstep(.72, 1.82, flow.negate()).mul(.135);
+  const base = mix(.18, .21, north).add(back ? .185 : 0)
+    .add(cos(sweep).mul(back ? .078 : .111)).add(turn).add(eastRise);
   const y = altitude.sub(base);
   const up = max(y, 0);
   const below = max(y.negate(), 0);
 
   // Spread the coarse strands apart as they rise, then lose their contrast in the veil.
-  const fan = x.div(up.mul(1.1).add(1)).sub(up.mul(.27)).add(t.mul(.23));
-  const strand = mx_noise_float(vec3(fan.mul(back ? 9 : 12), up.mul(1.45), phase));
-  const strands = strand.mul(exp(up.mul(-1.8))).mul(.36).add(1);
+  const fan = flow.div(up.mul(1.7).add(1)).sub(up.mul(back ? -.23 : .53)).add(t.mul(.26));
+  const strand = mx_noise_float(vec3(fan.mul(back ? 8 : 13), up.mul(1.12), phase));
+  const strands = smoothstep(-.63, .69, strand).sub(.5).mul(exp(up.mul(-1.6))).mul(.56).add(1);
   const breath = sin(x.mul(1.7).sub(t).add(phase)).mul(.13).add(.87);
-  const edge = exp(up.div(.087).pow(2).add(below.div(.034).pow(2)).negate());
+  const core = exp(up.div(back ? .058 : .047).pow(2).add(below.div(.032).pow(2)).negate());
+  const coreLight = mix(.76, 1.11, smoothstep(-.65, .7, strand));
   const body = exp(y.sub(.07).abs().div(.18).pow(2).negate())
     .mul(smoothstep(-.078, .05, y)).mul(strands);
   const lavender = exp(y.sub(.28).abs().div(.175).pow(2).negate()).mul(smoothstep(.06, .26, y));
-  return vec3(.37, .73, .125).mul(edge.mul(.70))
-    .add(vec3(.12, .52, .23).mul(body.mul(.53)))
+  return vec3(.32, .91, .135).mul(core.mul(coreLight))
+    .add(vec3(.10, .54, .25).mul(body.mul(.54)))
     .add(vec3(.38, .19, .43).mul(lavender.mul(.22))).mul(breath);
 }
 
@@ -66,9 +70,9 @@ function aurora(d: N, low: boolean): N {
       const t = U.auroraTime.mul(.019);
       const altitude = asin(clamp(d.y, -1, 1));
       const front = ribbon(x, altitude, north, t, false);
-      const layers = low ? front : front.add(ribbon(x, altitude, north, t, true).mul(smoothstep(-.9, .45, x).mul(.35)));
+      const layers = low ? front : front.add(ribbon(x, altitude, north, t, true).mul(smoothstep(-1.28, .26, x).mul(.35)));
       // The last traces reach the diagonally rearward view from the default seat.
-      const spread = smoothstep(-.72, -.12, d.z).mul(mix(.62, 1, north));
+      const spread = smoothstep(-.79, -.14, d.z).mul(mix(.73, 1, north));
       light.assign(layers.mul(spread).mul(U.aurora));
     });
     return light;
@@ -112,13 +116,15 @@ function skyColor(d: N, low = false, tex: SkyTextures = {}, suv?: THREE.Node<'ve
   // 구 안쪽에서 보면 uv.x가 거꾸로라 뒤집는다. v: 0.5 = 수평선, 1 = 천정
   const su = suv ? float(1).sub(suv.x).add(NIGHT_U) : float(0);
   if (tex.night && suv) {
-    // design 밤하늘(은하수) + 반짝이는 별 한 겹만 절차적으로
+    // design 밤하늘(은하수) + 반짝이는 별을 절차적으로 더한다
     // design 은하수는 높이(40~70°) 있어 창·테라스(0~30°)에서 안 보인다 → 제곱근으로 아래로 끌어내린다 (줄기가 15~25°)
     const sv = clamp(suv.y.sub(0.5).mul(2), 0, 1).sqrt();
     // The painted panorama is seamless; keep U continuous for correct mip selection.
     const nightTex = texture(tex.night, vec2(su, sv)).rgb.mul(1.15);
     col = mix(col, nightTex, night.mul(clear).mul(smoothstep(-0.01, 0.03, d.y)));
-    col = col.add(vec3(0.85, 0.9, 1.0).mul(stars(d, 90, float(0.03), 0.16).mul(1.6)).mul(night).mul(clear).mul(smoothstep(0.0, 0.12, up)));
+    const brightStars = stars(d, 90, float(.03), .16).mul(1.6);
+    const midStars = stars(d, low ? 101 : 131, float(.065), .18).mul(.67);
+    col = col.add(vec3(.85, .9, 1).mul(brightStars.add(midStars)).mul(night).mul(clear).mul(smoothstep(0, .12, up)));
   } else {
     col = col.add(mwCol.mul(mw).mul(0.6).add(vec3(0.85, 0.9, 1.0).mul(starAmt)).mul(night).mul(clear).mul(smoothstep(0.0, 0.12, up)));
   }
