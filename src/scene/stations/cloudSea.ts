@@ -10,7 +10,7 @@ import { outdoorFog, skyMaterial } from '../../shaders/sky';
 import { farTies, rgb, toon } from '../../shaders/toon';
 import { LOOP, quality as currentQuality, setQuality as setEnvQuality, shared } from '../env';
 import { disposeTree, gltfLoader, loadTexture, releaseDraco, texUrl, useDraco } from '../loader';
-import { receiveTrainShadow } from '../trainLighting';
+import { receiveHeadlamp, receiveTrainShadow } from '../trainLighting';
 import bridgeUrl from './cloudViaduct.glb?url';
 import lighthouseUrl from './cloudLighthouse.glb?url';
 
@@ -47,7 +47,7 @@ function rail(side: number) {
     points.push(new THREE.Vector3(trackX(z) + side * .72 * Math.cos(yaw), RAIL_Y - .055, z - side * .72 * Math.sin(yaw)));
   }
   return new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points), 880, .055, 6),
-    toon({ albedo: rgb(0xaaaab0), outdoor: true, lamps: [] }));
+    receiveHeadlamp(toon({ albedo: rgb(0xaaaab0), outdoor: true, lamps: [] })));
 }
 
 // Deform the ends in track space so neighboring 24 m spans stay joined on the curve.

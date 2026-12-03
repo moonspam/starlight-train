@@ -1,6 +1,20 @@
 import { expect, it } from 'vitest';
 import { U } from '../shaders/env';
-import { invalidateTrainShadow, trainExteriorView, trainSun, updateTrainSun } from './trainLighting';
+import { invalidateTrainShadow, trainExteriorView, trainNightLight, trainSun, updateTrainSun } from './trainLighting';
+
+it('enables the exterior night lights only from dusk onwards', () => {
+  U.day.value = 0.35;
+  updateTrainSun('high', true);
+  expect(trainNightLight.value).toBe(0);
+  U.day.value = 0.185;
+  updateTrainSun('high', true);
+  expect(trainNightLight.value).toBeCloseTo(0.5);
+  U.day.value = 0;
+  updateTrainSun('low', true);
+  expect(trainNightLight.value).toBe(1);
+  updateTrainSun('high', false);
+  expect(trainNightLight.value).toBe(0);
+});
 
 it('refreshes the train shadow only for high exterior views in sunlight', () => {
   U.day.value = 1;

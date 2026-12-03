@@ -9,7 +9,7 @@ import { glow, rgb, toon } from '../../shaders/toon';
 import { createWater } from '../../shaders/water';
 import { LOOP, quality as Q, setQuality as setEnvQuality, shared } from '../env';
 import { disposeTree, gltfLoader, lampsOf, releaseDraco, useDraco } from '../loader';
-import { receiveTrainShadow } from '../trainLighting';
+import { receiveHeadlamp, receiveTrainShadow } from '../trainLighting';
 import { farTrack, loadTextures, ridge } from './common';
 import stationUrl from '../station.glb?url';
 
@@ -144,7 +144,7 @@ export function createMirrorLake(): StationScene {
     checkActive();
 
     // 선로: 레일은 길게 고정, 침목은 간격만큼만 흘려 끝없이 이어지게
-    const steel = toon({ albedo: rgb(0x8a8f9a), lamps: [], gloss: 0.6, shininess: 40, glossColor: rgb(0xdfe6ff), outdoor: true });
+    const steel = receiveHeadlamp(toon({ albedo: rgb(0x8a8f9a), lamps: [], gloss: 0.6, shininess: 40, glossColor: rgb(0xdfe6ff), outdoor: true }));
     for (const x of [-0.72, 0.72]) {
       // Short faces keep near-plane clipping from drawing long rail slivers across the cabin.
       const rail = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.12, 6000, 1, 1, 250), steel);

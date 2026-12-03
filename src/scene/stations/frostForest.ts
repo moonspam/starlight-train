@@ -7,7 +7,7 @@ import { outdoorFog, skyMaterial, type SkyTextures } from '../../shaders/sky';
 import { rgb, toon } from '../../shaders/toon';
 import { LOOP, quality, setQuality as setEnvQuality } from '../env';
 import { disposeTree } from '../loader';
-import { receiveTrainShadow } from '../trainLighting';
+import { receiveHeadlamp, receiveTrainShadow } from '../trainLighting';
 import { boxes, farTrack, hillRing, loadTextures, nearBands } from './common';
 
 const SNOW_Y = -1.08;
@@ -143,8 +143,8 @@ export function createFrostForest(): StationScene {
     }
 
     const material = (color: number) => toon({ albedo: rgb(color), lamps: [], outdoor: true });
-    const ballast = material(0x797481), rail = material(0x93949e);
-    const wood = material(0x795342), beam = material(0x483832);
+    const ballast = receiveHeadlamp(material(0x797481)), rail = receiveHeadlamp(material(0x93949e));
+    const wood = material(0x795342), beam = receiveHeadlamp(material(0x483832));
     const roofSnow = material(0xe4eff9);
     const box = boxes();
     box(root, ballast, 0, -1.085, 0, 2.9, 0.1, 4500);

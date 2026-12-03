@@ -3,7 +3,7 @@ import {
   abs, dot, float, Fn, If, mix, normalWorld, positionWorld, reflectVector, roughness, shadow, smoothstep, uniform, vec3,
 } from 'three/tsl';
 import { U } from '../shaders/env';
-import { sunAmount } from '../shaders/toon';
+import { rgb, sunAmount } from '../shaders/toon';
 import type { Quality } from '../types';
 
 type RGB = THREE.Node<'vec3'>;
@@ -22,6 +22,14 @@ trainSun.shadow.autoUpdate = false;
 const shadowEnabled = uniform(0);
 const reflectionDetail = uniform(1);
 export const trainExteriorView = uniform(0);
+export const trainNightLight = uniform(0);
+export const headlamp = new THREE.SpotLight(0xffe3ba, 0, 18, Math.PI / 8, 0.55);
+const headDirection = uniform(new THREE.Vector3(0, 0, 1));
+const headOrigin = uniform(headlamp.position);
+
+export function aimHeadlamp() {
+  headDirection.value.subVectors(headlamp.target.position, headlamp.position).normalize();
+}
 const sunShadow = shadow(trainSun);
 const trainShadow = Fn(() => {
   const visibility = float(1).toVar();
@@ -48,12 +56,14 @@ export function updateTrainSun(tier: Quality, outside: boolean) {
   if (!enabled) trainSun.shadow.needsUpdate = false;
   shadowEnabled.value = Number(enabled);
   trainExteriorView.value = Number(outside);
+  trainNightLight.value = outside ? 1 - THREE.MathUtils.smoothstep(U.day.value, 0.02, 0.35) : 0;
   reflectionDetail.value = tier === 'low' ? 0 : 1;
 }
 
 export function disposeTrainShadow() {
   shadowEnabled.value = 0;
   trainExteriorView.value = 0;
+  trainNightLight.value = 0;
   trainSun.shadow.needsUpdate = false;
   sunShadow.dispose();
 }
@@ -74,6 +84,27 @@ export function receiveTrainShadow(material: THREE.MeshBasicNodeMaterial) {
     return shade;
   })();
   material.colorNode = (material.colorNode as RGB).mul(factor);
+  return receiveHeadlamp(material);
+}
+
+/** 월드에 고정된 헤드램프 원뿔과 가까운 선로 표면이 만나는 부분만 밝힌다. */
+export function receiveHeadlamp(material: THREE.MeshBasicNodeMaterial) {
+  const spill = Fn(() => {
+    const light = float(0).toVar();
+    If(trainNightLight.greaterThan(0), () => {
+      const ray = positionWorld.sub(headOrigin);
+      const depth = dot(ray, headDirection);
+      If(depth.greaterThan(0).and(depth.lessThan(headlamp.distance)), () => {
+        const dist = ray.length().max(0.001);
+        const cone = smoothstep(Math.cos(headlamp.angle), Math.cos(headlamp.angle * (1 - headlamp.penumbra)), depth.div(dist));
+        const falloff = smoothstep(headlamp.distance, 3, dist);
+        const facing = dot(normalWorld, ray.div(dist).negate()).max(0).sqrt();
+        light.assign(cone.mul(falloff).mul(facing).mul(trainNightLight).mul(0.34));
+      });
+    });
+    return light;
+  })();
+  material.colorNode = (material.colorNode as RGB).add(rgb(0xffe3ba).mul(spill));
   return material;
 }
 

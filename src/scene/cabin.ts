@@ -1,7 +1,7 @@
 // 객실: 내부(glb + AO), 열차 외관·기관차, 창유리(김·빗방울), 창 그림 → 별자리, 밖에서 보기·테라스 카메라 연출.
 // 큰 창(-z)이 열차 맨 뒤, 진행 방향 +z. 좌석 시점 카메라 = 승객의 눈 (승객은 그리지 않는다).
 import * as THREE from 'three/webgpu';
-import { abs, float, lights, max, mix, mx_cell_noise_float, mx_noise_float, normalMap, output, positionWorld, sin, smoothstep, texture, time, uniform, uv, vec2, vec3 } from 'three/tsl';
+import { abs, float, lights, max, mix, mrt, mx_cell_noise_float, mx_noise_float, normalMap, output, positionLocal, positionWorld, sin, smoothstep, texture, time, uniform, uv, vec2, vec3, vec4 } from 'three/tsl';
 import type { Cabin, CameraMode, Quality, Stroke, WorldState } from '../types';
 import { U } from '../shaders/env';
 import { fogMode, fogRegrow, frostedDoor, glassMaterial, raindropMaterial } from '../shaders/glass';
@@ -24,7 +24,7 @@ import smallUrl from '../../assets/textures/fx/sparkle-small.png';
 import { dust, makeSlot, MAX_STARS, meshesOf, rainStreaks, roundedRect, sampleTrip, type Slot, SPRITE_LAYER, sunBeams } from './cabinParts';
 import { createStardust, type Stardust } from './stardust';
 import { outdoorFog } from '../shaders/sky';
-import { disposeTrainShadow, TrainMaterial, trainExteriorView, trainSun, updateTrainSun } from './trainLighting';
+import { aimHeadlamp, disposeTrainShadow, headlamp as head, TrainMaterial, trainExteriorView, trainNightLight, trainSun, updateTrainSun } from './trainLighting';
 
 // 내 자리 = 부스 A 창가 (glb의 seat-0 노드로 덮어쓴다). 처음 시선은 창 쪽 대각선.
 const SEAT_POS = new THREE.Vector3(-1.08, 1.2, 0.66);
@@ -569,9 +569,31 @@ export function createCabin(): Cabin {
       lamp.position.copy(pos);
       return { lamp, power };
     });
-    const head = new THREE.SpotLight(0xffe3ba, 0, 18, Math.PI / 8, 0.55);
-    const exteriorLights = lights([trainSun, moon, head, ...terraces.map(({ lamp }) => lamp)]);
-    root.add(trainSun, trainSun.target, moon, moon.target, head, head.target, ...terraces.map(({ lamp }) => lamp));
+    const chimney = new THREE.Vector3(0, 3, 12.6);
+    gltf.scene.updateMatrixWorld(true);
+    gltf.scene.getObjectByName('P_chimney')?.getWorldPosition(chimney);
+    const chimneyLight = new THREE.PointLight(0xffd57a, 0, 16);
+    chimneyLight.position.copy(chimney).add(new THREE.Vector3(0, 1.2, -1.8));
+    const plumePulse = uniform(1);
+    const exteriorLights = lights([trainSun, moon, head, chimneyLight, ...terraces.map(({ lamp }) => lamp)]);
+    root.add(trainSun, trainSun.target, moon, moon.target, head, head.target, chimneyLight, ...terraces.map(({ lamp }) => lamp));
+
+    const beamLength = 9;
+    const beamGeometry = new THREE.ConeGeometry(1.65, beamLength, 24, 1, true)
+      .rotateX(-Math.PI / 2).translate(0, 0, beamLength / 2);
+    const haze = new THREE.MeshBasicNodeMaterial({
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.BackSide,
+    });
+    const beamDepth = positionLocal.z.div(beamLength);
+    haze.colorNode = rgb(0xffe3ba).mul(trainNightLight)
+      .mul(U.fog.mul(0.065).add(U.rain.mul(0.025)).add(0.008))
+      .mul(smoothstep(0, 0.12, beamDepth)).mul(smoothstep(1, 0.1, beamDepth));
+    haze.mrtNode = mrt({ output, normal: vec4(0, 0, 0, 0) });
+    const beam = new THREE.Mesh(beamGeometry, haze);
+    beam.layers.set(SPRITE_LAYER);
+    beam.visible = false;
+    root.add(beam);
+
     updateExteriorLights = () => {
       updateTrainSun(Q.value, cameraEffects.outside);
       const dir = U.moonDir.value;
@@ -580,11 +602,12 @@ export function createCabin(): Cabin {
       moon.intensity = moonHeight * U.moonIllum.value * (1 - U.day.value) * (1 - U.cloud.value * 0.8);
       for (const { lamp, power } of terraces) lamp.intensity = power * U.lamp.value * 11;
       head.intensity = 7 + U.lamp.value * 48;
+      const night = trainNightLight.value;
+      plumePulse.value = 1 + Math.sin(time.value * 1.7) * 0.12 * night;
+      chimneyLight.intensity = 19 * plumePulse.value * night;
+      beam.visible = night > 0 && Q.value !== 'low';
     };
 
-    const chimney = new THREE.Vector3(0, 3, 12.6);
-    gltf.scene.updateMatrixWorld(true);
-    gltf.scene.getObjectByName('P_chimney')?.getWorldPosition(chimney);
     const P = positionWorld;
     const speckle = mx_noise_float(P.mul(7)).mul(0.5).add(0.5);
     const grime = speckle.mul(mix(0.6, 1, ao.r.oneMinus()));
@@ -623,17 +646,19 @@ export function createCabin(): Cabin {
     const grainCenter = vec3(seed, seed.mul(7).fract(), seed.mul(17).fract()).mul(0.42).add(0.29);
     const grain = smoothstep(0.12, 0.27, grains.fract().sub(grainCenter).length()).oneMinus()
       .mul(smoothstep(0.62, 0.70, seed.mul(19).fract()));
-    const twinkle = sin(time.mul(mix(0.42, 0.88, seed)).add(seed.mul(Math.PI * 2))).mul(0.24).add(0.76);
+    const coalPulse = sin(time.mul(0.73)).mul(trainNightLight).mul(0.10).add(1);
+    const twinkle = sin(time.mul(mix(0.42, 0.88, seed)).add(seed.mul(Math.PI * 2))).mul(0.24).add(0.76).mul(coalPulse);
     const cyan = rgb(0x9ee5ff);
     const whiteGold = mix(rgb(0xffffff), rgb(0xffd57a), smoothstep(0.935, 0.97, seed));
     const color = mix(cyan, whiteGold, smoothstep(0.83, 0.91, seed));
     const cracks = smoothstep(0.16, 0.58, ao.r).oneMinus().mul(mix(0.42, 1, speckle));
     coal.emissiveNode = color.mul(grain).mul(twinkle).mul(mix(2.15, 0.48, U.day))
       .add(cyan.mul(cracks).mul(mix(0.14, 0.035, U.day)));
+    const brassPaint = standard(dirt(brassColor, soot.mul(0.45), 0x514539),
+      tex(brassR, 0.3).r.mul(0.82).add(soot.mul(0.22)), 1, bump(brassN, 0.3, 0.33));
     const mats: Record<string, THREE.NodeMaterial> = {
       body: bodyPaint,
-      brass: standard(dirt(brassColor, soot.mul(0.45), 0x514539),
-        tex(brassR, 0.3).r.mul(0.82).add(soot.mul(0.22)), 1, bump(brassN, 0.3, 0.33)),
+      brass: brassPaint,
       roof: standard(dirt(tex(roof, 1).rgb.mul(1.25), grime.mul(0.14).add(soot.mul(0.3)), 0x211e1d),
         tex(roofR, 1).r, 0, bump(roofN, 1, 0.35)),
       iron: standard(dirt(ironColor, dust.mul(0.28).add(soot.mul(0.24)), 0x57473c),
@@ -654,7 +679,7 @@ export function createCabin(): Cabin {
     );
     const windowSpill = alongWindows.mul(smoothstep(0.5, 0.99, P.y)).mul(smoothstep(2.32, 1.85, P.y))
       .mul(smoothstep(1.22, 1.47, abs(P.x))).mul(U.lamp).mul(U.day.oneMinus()).mul(trainExteriorView);
-    bodyPaint.emissiveNode = plank.mul(vec3(0.46, 0.28, 0.11)).mul(windowSpill);
+    const coalBounds = new THREE.Box3();
     for (const ob of meshesOf(gltf.scene)) {
       ensureTangents(ob.geometry);
       const old = ob.material as THREE.Material;
@@ -669,16 +694,26 @@ export function createCabin(): Cabin {
         bounds.getCenter(head.position);
         head.position.z = bounds.max.z + 0.03;
         head.target.position.copy(head.position).add(new THREE.Vector3(0, -0.23, 1));
+        aimHeadlamp();
+        beam.position.copy(head.position);
+        beam.lookAt(head.target.position);
       }
+      if (old.name === 'coal') coalBounds.expandByObject(ob);
       old.dispose();
     }
+    const coalCenter = coalBounds.getCenter(new THREE.Vector3());
+    const coalSpill = rgb(0x86e7df).mul(trainNightLight).mul(coalPulse).mul(0.085)
+      .mul(smoothstep(3.2, 0.8, P.sub(vec3(coalCenter.x, coalCenter.y, coalCenter.z)).length()))
+      .mul(smoothstep(coalCenter.y - 0.65, coalCenter.y - 0.05, P.y));
+    bodyPaint.emissiveNode = plank.mul(vec3(0.46, 0.28, 0.11)).mul(windowSpill).add(coalSpill);
+    brassPaint.emissiveNode = coalSpill;
     gltf.scene.traverse((ob) => { if (ob.name.startsWith('sway_')) lanterns.push(ob); });
     const [starTex, glowTex, smallTex] = await Promise.all([
       loadTexture(starUrl, false, owned),
       loadTexture(glowUrl, false, owned),
       loadTexture(smallUrl, false, owned),
     ]);
-    plume = createStardust(chimney, { star: starTex, glow: glowTex, small: smallTex });
+    plume = createStardust(chimney, { star: starTex, glow: glowTex, small: smallTex }, plumePulse);
     rain = rainStreaks(700, snowfall);
     root.add(gltf.scene, plume.group, rain);
   }

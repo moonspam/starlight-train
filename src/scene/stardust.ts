@@ -95,13 +95,13 @@ function createParticleColor(seed: THREE.Node<'float'>, age: THREE.Node<'float'>
   return baseCol;
 }
 
-export function createStardust(origin: THREE.Vector3, tex: StardustTextures): Stardust {
+export function createStardust(origin: THREE.Vector3, tex: StardustTextures, pulse: THREE.Node<'float'>): Stardust {
   const group = new THREE.Group();
   const sprites: THREE.Sprite[] = [];
   const materials: THREE.SpriteNodeMaterial[] = [];
 
   // 주간 시인성 보정 (U.day: 0 밤 ~ 1 낮)
-  const dayBright = mix(float(2.4), float(4.0), U.day);
+  const dayBright = mix(float(2.4), float(4.0), U.day).mul(pulse);
 
   // ─────────────────────────────────────────────────────────────
   // 1. 큰 부드러운 빛 (glow-soft.png): 굴뚝 코어 및 중심부 아우라 (150개)
@@ -132,7 +132,7 @@ export function createStardust(origin: THREE.Vector3, tex: StardustTextures): St
     const jetCore = smoothstep(0.18, 0.0, age).mul(1.5).add(1.0);
 
     // Keep the daylight jet legible as separate sparkles.
-    m.colorNode = col.mul(texAlpha).mul(fade).mul(jetCore).mul(mix(2.4 * 0.32, 0.08, U.day));
+    m.colorNode = col.mul(texAlpha).mul(fade).mul(jetCore).mul(mix(2.4 * 0.32, 0.08, U.day)).mul(pulse);
     m.mrtNode = mrt({ output, normal: vec4(0, 0, 0, 0) });
 
     const s = new THREE.Sprite(m);

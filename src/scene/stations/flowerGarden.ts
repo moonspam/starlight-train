@@ -6,7 +6,7 @@ import { outdoorFog, skyMaterial, type SkyTextures } from '../../shaders/sky';
 import { noInk, rgb } from '../../shaders/toon';
 import { LOOP, quality, setQuality as setEnvQuality } from '../env';
 import { disposeTree } from '../loader';
-import { receiveTrainShadow } from '../trainLighting';
+import { receiveHeadlamp, receiveTrainShadow } from '../trainLighting';
 import { boxes, farTrack, hillRing, loadTextures, nearBands } from './common';
 
 const GROUND = -1.06;
@@ -94,8 +94,8 @@ export function createFlowerGarden(): StationScene {
 
     const box = boxes();
     const gravel = receiveTrainShadow(painted(0x66635b));
-    const steel = painted(0xa4a7a7);
-    const wood = painted(0x654937, .48);
+    const steel = receiveHeadlamp(painted(0xa4a7a7));
+    const wood = receiveHeadlamp(painted(0x654937, .48));
     const stone = painted(0x998a72, .42);
     const paving = receiveTrainShadow(painted(0xb5a68c, .42));
     const foliage = painted(0x406744, .09);
