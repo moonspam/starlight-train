@@ -49,16 +49,16 @@ export function stationSound(previous: TrainPosition | undefined, current: Train
   if (previous.progress <= BRAKING && current.progress > BRAKING && current.progress < STOP) return 'brake';
 }
 
-const recordings = ['wheels', 'rain', 'crickets', 'brake', 'hiss', 'whistle', 'departure', 'thunder-roll', 'thunder-clap'] as const;
+const recordings = ['wheels', 'idle', 'rain', 'crickets', 'brake', 'hiss', 'whistle', 'departure', 'thunder-roll', 'thunder-clap'] as const;
 type Recording = typeof recordings[number];
 /**
  * 게임 안 크기(배율). 기준은 음악 기본값(0.3배, 약 -30 LUFS)이다.
  * 달리는 바퀴는 음악보다 3dB 아래(-33), 출발음도 바퀴와 같게, 브레이크 -32, 푸슉 -33,
- * 먼 기적 -36, 센 비 -34, 천둥 -31, 정차 중 풀벌레 -40 LUFS가 되도록 음원의 실측 크기에서 역산했다.
+ * 먼 기적 -36, 센 비 -34, 천둥 -31, 정차 중 풀벌레 -40, 정차 중 기관차 숨소리 -37 LUFS가 되도록 음원의 실측 크기에서 역산했다.
  */
 export const MIX: Record<Recording, number> = {
   wheels: 0.53, departure: 0.48, brake: 0.65, hiss: 0.8, whistle: 0.83,
-  rain: 0.52, 'thunder-clap': 0.63, 'thunder-roll': 0.83, crickets: 0.93,
+  rain: 0.52, 'thunder-clap': 0.63, 'thunder-roll': 0.83, crickets: 0.93, idle: 0.35,
 };
 
 export function createSound(): Sound {
@@ -68,6 +68,7 @@ export function createSound(): Sound {
   let wheelSource: AudioBufferSourceNode | undefined;
   let rain: GainNode;
   let crickets: GainNode;
+  let idle: GainNode;
   let wind: GainNode;
   let previous: TrainPosition | undefined;
   let departureEnd = 0;
@@ -134,8 +135,9 @@ export function createSound(): Sound {
       wheels = context.createGain();
       rain = context.createGain();
       crickets = context.createGain();
+      idle = context.createGain();
       wind = context.createGain();
-      for (const gain of [wheels, rain, crickets, wind]) {
+      for (const gain of [wheels, idle, rain, crickets, wind]) {
         gain.gain.value = 0;
         gain.connect(ambient);
       }
@@ -158,6 +160,7 @@ export function createSound(): Sound {
           if (name === 'wheels') wheelSource = playRecording(name, context.currentTime, wheels);
           if (name === 'rain') playRecording(name, context.currentTime, rain);
           if (name === 'crickets') playRecording(name, context.currentTime, crickets);
+          if (name === 'idle') playRecording(name, context.currentTime, idle);
         }).catch(error => console.warn('Could not load train sound', name, error));
       }
       playShutter = () => {
@@ -213,6 +216,8 @@ export function createSound(): Sound {
       rain.gain.setTargetAtTime(wet ? state.intensity * MIX.rain : 0, now, state.weather === 'snow' ? 0.18 : 6);
       const insects = !wet && state.weather !== 'snow' && (state.station === 'wheat' || state.station === 'flowerGarden');
       const night = Math.min(1, Math.max(0, (-state.sun.altitude - 0.06) / 0.12));
+      // 서 있는 동안: 증기가 새고 보일러가 낮게 웅웅대는 기관차. 바퀴가 잦아드는 만큼 올라온다
+      idle.gain.setTargetAtTime(MIX.idle * (1 - rolling) ** 2, now, 0.6);
       crickets.gain.setTargetAtTime(insects ? MIX.crickets * night * (0.2 + 0.8 * (1 - rolling)) : 0, now, 3);
       wind.gain.setTargetAtTime(Math.min(1, state.windSpeed / 16) * 0.16, now, 6);
 
