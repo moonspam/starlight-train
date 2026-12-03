@@ -33,38 +33,28 @@ export interface SkyTextures { night?: THREE.Texture; clouds?: THREE.Texture }
 /** 밤하늘 그림을 돌려 은하수 아치를 남쪽(큰 창·테라스 쪽)에 둔다 (0..1 = 한 바퀴) */
 const NIGHT_U = 0.25; // 그림 가운데(은하수 꼭대기)가 남쪽(-z, 테라스 정면)에, 양 끝 줄기는 동·서(부스 창)에 오게
 
-const AURORA_STYLES = [
-  { grain: .36, height: .105, haze: .029, edge: .94 },
-  { grain: .84, height: .086, haze: .016, edge: 1.16 },
-  { grain: .22, height: .145, haze: .069, edge: .68 },
-];
-const auroraStyle = AURORA_STYLES[Number(new URLSearchParams(globalThis.location?.search).get('aurora')) - 1] ?? AURORA_STYLES[0];
-
-function ribbon(x: F, altitude: F, north: F, t: F, back: boolean, low: boolean): N {
-  const { grain, height, haze, edge } = auroraStyle;
-  const phase = back ? 5.7 : 1.3;
-  const flow = x.add(t.mul(back ? -.16 : .11)).add(phase);
-  const bend = mx_noise_float(vec3(flow.mul(1.5), t.mul(.28), phase));
-  const folded = flow.add(bend.mul(.57));
-  const meander = mx_fractal_noise_float(vec3(folded.mul(2.4), t.mul(.36), phase), low ? 2 : 3, 2, .55);
-  const base = mix(.085, .17, north).add(back ? .10 : 0).add(meander.mul(back ? .15 : .19));
-  const y = altitude.sub(max(base, .027));
+function ribbon(x: F, altitude: F, north: F, t: F, back: boolean): N {
+  const phase = back ? -1.25 : .18;
+  const sweep = x.mul(back ? 2.2 : 2.75).add(phase).add(t.mul(back ? -.31 : .46));
+  const base = mix(.14, .19, north).add(back ? .205 : 0)
+    .add(cos(sweep).mul(back ? .082 : .113))
+    .add(sin(x.mul(4.1).sub(t.mul(.37)).add(phase)).mul(.018));
+  const y = altitude.sub(base);
   const up = max(y, 0);
   const below = max(y.negate(), 0);
-  const warp = folded.add(up.mul(.32)).add(t.mul(.38));
-  const grainNoise = mx_fractal_noise_float(vec3(warp.mul(back ? 29 : 43), up.mul(2.2), phase), low ? 1 : 2, 2, .56);
-  const filaments = mix(float(1), smoothstep(-.55, .72, grainNoise).mul(1.18).add(.24),
-    exp(up.mul(-6)).mul(grain));
-  const pulse = smoothstep(.16, .71, mx_noise_float(vec3(flow.mul(4).sub(t.mul(.8)), phase, t.mul(.18))));
-  const light = pulse.mul(.58).add(.58);
 
-  const lower = exp(below.mul(-170));
-  const rim = exp(up.mul(-92)).mul(lower).mul(edge).mul(light);
-  const veil = exp(up.div(-height)).mul(lower).mul(filaments).mul(light).mul(.39);
-  const green = mix(vec3(.024, .71, .32), vec3(.52, .19, .48), smoothstep(.045, .19, up));
-  const glow = exp(y.abs().mul(-7)).mul(haze).mul(light);
-  return vec3(.35, 1.03, .58).mul(rim)
-    .add(green.mul(veil)).add(vec3(.06, .44, .28).mul(glow));
+  // Spread the coarse strands apart as they rise, then lose their contrast in the veil.
+  const fan = x.div(up.mul(1.1).add(1)).sub(up.mul(.27)).add(t.mul(.23));
+  const strand = mx_noise_float(vec3(fan.mul(back ? 9 : 12), up.mul(1.45), phase));
+  const strands = strand.mul(exp(up.mul(-1.8))).mul(.36).add(1);
+  const breath = sin(x.mul(1.7).sub(t).add(phase)).mul(.13).add(.87);
+  const edge = exp(up.div(.087).pow(2).add(below.div(.034).pow(2)).negate());
+  const body = exp(y.sub(.07).abs().div(.18).pow(2).negate())
+    .mul(smoothstep(-.078, .05, y)).mul(strands);
+  const lavender = exp(y.sub(.28).abs().div(.175).pow(2).negate()).mul(smoothstep(.06, .26, y));
+  return vec3(.37, .73, .125).mul(edge.mul(.70))
+    .add(vec3(.12, .52, .23).mul(body.mul(.53)))
+    .add(vec3(.38, .19, .43).mul(lavender.mul(.22))).mul(breath);
 }
 
 function aurora(d: N, low: boolean): N {
@@ -73,9 +63,10 @@ function aurora(d: N, low: boolean): N {
     If(U.aurora.greaterThan(0), () => {
       const x = atan(d.x, d.z);
       const north = smoothstep(0, .85, d.z);
-      const t = U.auroraTime.mul(.028);
-      const front = ribbon(x, d.y, north, t, false, low);
-      const layers = low ? front : front.add(ribbon(x, d.y, north, t, true, low).mul(.45));
+      const t = U.auroraTime.mul(.019);
+      const altitude = asin(clamp(d.y, -1, 1));
+      const front = ribbon(x, altitude, north, t, false);
+      const layers = low ? front : front.add(ribbon(x, altitude, north, t, true).mul(smoothstep(-.9, .45, x).mul(.35)));
       // The last traces reach the diagonally rearward view from the default seat.
       const spread = smoothstep(-.72, -.12, d.z).mul(mix(.62, 1, north));
       light.assign(layers.mul(spread).mul(U.aurora));
