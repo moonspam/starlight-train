@@ -11,6 +11,7 @@
 """
 import math
 import os
+import random
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -31,10 +32,10 @@ roof_y = lambda x: RC + math.sqrt(R2 * R2 - x * x)  # noqa: E731
 PROF_FRAME = [(-0.03, 0), (-0.03, 0.02), (-0.01, 0.035), (0.02, 0.03), (0.035, 0.012), (0.035, 0)]
 
 
-def rivets(fr, name, u0, u1, v, step=0.22):
+def rivets(fr, name, u0, u1, v, step=0.22, mat='brass', seg=8):
     n = int((u1 - u0) / step)
     for i in range(n + 1):
-        lathe(fr, f'{name}{i}', 'brass', [(0, 0.02), (0.016, 0.012), (0.018, 0.0)], (u0 + i * step, v, 0.0), 8, True)
+        lathe(fr, f'{name}{i}', mat, [(0, 0.02), (0.016, 0.012), (0.018, 0.0)], (u0 + i * step, v, 0.0), seg, True)
 
 
 def side(name, fr, holes):
@@ -111,11 +112,26 @@ for k in range(3):  # 지붕 환기구
 box(ROOM, 'underframe', 'iron', (2.6, 0.14, 2 * ZE), (0, BOT - 0.07, 0), 0.01)
 
 
-def wheelset(z, r, name, xg=0.72):
+def wheelset(z, r, name, xg=0.72, driving=False):
     for x in (-xg, xg):
         sgn = 1 if x > 0 else -1
         prof = [(0, -0.06), (r, -0.06), (r + 0.03, -0.03), (r, 0.0), (r * 0.82, 0.0), (r * 0.8, 0.04), (0.08, 0.05), (0, 0.06)]
-        lathe(frame_axes((x, RAIL + r, z), (0, 0, 1), (sgn, 0, 0)), f'ink_{name}{x}', 'wheel', prof, (0, 0, 0), 24, True)
+        center = (x, RAIL + r, z)
+        axle = frame_axes(center, (0, 0, 1), (sgn, 0, 0))
+        if driving:
+            prof = prof[1:6] + [(r * 0.80, -0.06)]
+            lathe(axle, f'ink_{name}_center{x}', 'wheel', [(0, -0.06), (0.13, -0.06), (0.13, 0.052), (0, 0.06)],
+                  (0, 0, 0), 16, True)
+            for k in range(10):
+                a = k * math.tau / 10
+                spoke = frame_axes(center, (sgn, 0, 0), (0, math.sin(a), math.cos(a)))
+                box(spoke, f'ink_{name}_spoke{k}', 'wheel', (0.08, 0.41, 0.067), (-0.008, 0.30, 0), 0.008, 1)
+            face = frame((x + sgn * 0.045, center[1], z), (0, 0, -sgn), (sgn, 0, 0))
+            angles = [math.radians(37 + i * 13.25) for i in range(9)]
+            weight = [(radius * math.cos(a), radius * math.sin(a))
+                      for radius, arc in ((0.49, angles), (0.31, reversed(angles))) for a in arc]
+            slab(face, f'ink_{name}_weight', 'wheel', weight, [], 0.075)
+        lathe(axle, f'ink_{name}{x}', 'wheel', prof, (0, 0, 0), 24, True)
         lathe(frame_axes((x + sgn * 0.065, RAIL + r, z), (0, 0, 1), (sgn, 0, 0)), f'{name}hub{x}', 'brass',
               [(0, 0.0), (0.07, 0.0), (0.05, 0.03), (0, 0.035)], (0, 0, 0), 12, True)
     tube(ROOM, f'{name}axle', 'iron', [(-xg, RAIL + r, z), (xg, RAIL + r, z)], 0.04, up=(0, 1, 0))
@@ -127,10 +143,27 @@ def lathe_x(name, mat, prof, center, seg=24):
     return lathe(frame_axes((cx, cy, cz), (1, 0, 0), (0, 0, 1)), name, mat, prof, (0, 0, 0), seg, True)
 
 
+def link(name, mat, x, start, end, width, thickness):
+    """길이 방향이 y–z 평면에 있는 납작한 주행 링크."""
+    dy, dz = end[0] - start[0], end[1] - start[1]
+    length = math.hypot(dy, dz)
+    fr = frame_axes((x, (start[0] + end[0]) / 2, (start[1] + end[1]) / 2),
+                    (1, 0, 0), (0, dy / length, dz / length))
+    box(fr, name, mat, (thickness, length, width), (0, 0, 0), 0.009, 1)
+
+
 for bz in (-2.3, 2.3):
     box(ROOM, f'bogie{bz}', 'iron', (1.7, 0.18, 1.6), (0, RAIL + 0.45, bz), 0.02)
     for dz in (-0.5, 0.5):
         wheelset(bz + dz, 0.34, f'cw{bz}{dz}')
+    for s in (-1, 1):
+        box(ROOM, 'bogie_side', 'iron', (0.12, 0.15, 1.52), (s * 0.82, -0.39, bz), 0.025, 1)
+        for dz in (-0.5, 0.5):
+            box(ROOM, 'axlebox', 'iron', (0.13, 0.20, 0.22), (s * 0.83, -0.47, bz + dz), 0.015, 1)
+        spring = [(s * 0.86 + 0.064 * math.cos(i * math.tau / 8), -0.53 + 0.20 * i / 32,
+                   bz + 0.064 * math.sin(i * math.tau / 8)) for i in range(33)]
+        tube(ROOM, 'bogie_spring', 'iron', spring, 0.013, up=(0, 1, 0), seg=5)
+    lathe_x('brake_cylinder', 'iron', [(0, 0), (0.073, 0), (0.073, 0.28), (0, 0.28)], (0.87, -0.41, bz - 0.14), 10)
 
 # ── 탄수차 ──
 DZ = ZE - 2.16  # 객차가 길어진 만큼 탄수차·기관차를 앞으로
@@ -138,18 +171,47 @@ TZ0, TZ1 = 2.65 + DZ, 5.9 + DZ
 box(ROOM, 'ink_tender', 'body', (2.5, 1.7, TZ1 - TZ0), (0, -0.05 + 0.85, (TZ0 + TZ1) / 2), 0.05, 3)
 box(ROOM, 'tender_band', 'brass', (2.52, 0.08, TZ1 - TZ0 + 0.02), (0, 0.55, (TZ0 + TZ1) / 2), 0.01)
 box(ROOM, 'tender_band2', 'brass', (2.52, 0.06, TZ1 - TZ0 + 0.02), (0, 1.62, (TZ0 + TZ1) / 2), 0.01)
-box(ROOM, 'coal', 'coal', (2.2, 0.3, TZ1 - TZ0 - 0.5), (0, 1.75, (TZ0 + TZ1) / 2 + 0.1), 0.12, 2)
+box(ROOM, 'coal', 'coal', (2.2, 0.23, TZ1 - TZ0 - 0.5), (0, 1.715, (TZ0 + TZ1) / 2 + 0.1), 0.10, 2)
 box(ROOM, 'tender_frame', 'iron', (2.3, 0.2, TZ1 - TZ0), (0, -0.15, (TZ0 + TZ1) / 2), 0.01)
 for z in (3.1 + DZ, 3.9 + DZ, 4.7 + DZ, 5.5 + DZ):
     wheelset(z, 0.34, f'tw{z}')
 box(ROOM, 'coupler', 'iron', (0.3, 0.15, TZ0 - ZE + 0.2), (0, BOT - 0.05, (ZE + TZ0) / 2), 0.02)
+for s in (-1, 1):
+    fr = frame((s * 1.25, 0, (TZ0 + TZ1) / 2), (0, 0, -s), (s, 0, 0))
+    for h in (0.14, 1.47):
+        rivets(fr, 'tender_rivet', -1.47, 1.47, h, step=0.20, mat='iron', seg=5)
+    for z in (TZ0 + 0.04, TZ1 - 0.04):
+        box(ROOM, 'tender_edge', 'iron', (0.029, 1.50, 0.065), (1.25 * s, 0.78, z), 0.004, 1)
+for k in range(3):
+    link_z = ZE + 0.13 + 0.105 * k
+    path = []
+    for i in range(10):
+        a = i * math.tau / 10
+        radial = 0.043 * math.cos(a)
+        path.append((radial if k % 2 else 0, -0.46 + (0 if k % 2 else radial), link_z + 0.063 * math.sin(a)))
+    tube(ROOM, 'coupler_chain', 'iron', path, 0.011, up=(0, 1, 0) if k % 2 else (1, 0, 0), seg=5, closed=True)
+
+# 각진 석탄 조각은 기존 더미의 높이와 너비 안에서만 표면에 노출한다.
+coal_rng = random.Random(7)
+for row in range(8):
+    for col in range(7):
+        x = (col - 3) * 0.267 + coal_rng.uniform(-0.06, 0.06)
+        z = (TZ0 + TZ1) / 2 + (row - 3.5) * 0.29 + coal_rng.uniform(-0.08, 0.08)
+        fr = frame((x, 1.81, z), (math.cos(col + row), 0, math.sin(col + row)),
+                   (-math.sin(col + row), 0, math.cos(col + row)))
+        box(fr, 'coal_lump', 'coal', (coal_rng.uniform(0.13, 0.28), coal_rng.uniform(0.10, 0.18), 0.25),
+            (0, 0, 0), 0.036, 1)
 
 # ── 기관차 ──
 CZ0, CZ1, BZ1 = 6.2 + DZ, 8.1 + DZ, 12.3 + DZ
 box(ROOM, 'ink_cab', 'body', (2.6, 2.3, CZ1 - CZ0), (0, -0.1 + 1.15, (CZ0 + CZ1) / 2), 0.04, 3)
-for x in (-1.31, 1.31):
-    box(ROOM, f'cabwin{x}', 'window', (0.02, 0.62, 0.8), (x, 1.45, (CZ0 + CZ1) / 2 + 0.1), 0.0)
-    box(ROOM, f'cabwinf{x}', 'brass', (0.03, 0.7, 0.88), (x * 1.002, 1.45, (CZ0 + CZ1) / 2 + 0.1), 0.01)
+for s in (-1, 1):
+    z = (CZ0 + CZ1) / 2 + 0.1
+    box(ROOM, f'cabwin{s}', 'window', (0.02, 0.62, 0.8), (s * 1.31, 1.45, z), 0.0)
+    fr = frame((s * 1.335, 1.45, z), (0, 0, -s), (s, 0, 0))
+    slab(fr, 'cab_window_surround', 'brass', rrect(-0.44, -0.35, 0.44, 0.35, 0.045),
+         [rrect(-0.394, -0.305, 0.394, 0.305, 0.024)], 0.028)
+    box(ROOM, 'cab_window_divider', 'brass', (0.026, 0.64, 0.025), (s * 1.328, 1.45, z), 0.005, 1)
 for x in (-0.65, 0.65):
     box(ROOM, f'cabfront{x}', 'window', (0.55, 0.45, 0.02), (x, 1.75, CZ1 + 0.005), 0.0)
 cab_roof = bmesh.new()
@@ -164,37 +226,96 @@ for i in range(16):
 bmesh.ops.solidify(cab_roof, geom=cab_roof.faces[:], thickness=0.035)  # 뒤·아래에서 보면 판이 사라지지 않게
 geo.new_obj('ink_cabroof', cab_roof, 'roof', ROOM)
 box(ROOM, 'cab_band', 'brass', (2.62, 0.07, CZ1 - CZ0 + 0.02), (0, 0.9, (CZ0 + CZ1) / 2), 0.01)
+for s in (-1, 1):
+    tube(ROOM, 'cab_gutter', 'roof', [(s * 1.433, 1.958, z) for z in (CZ0 - 0.22, CZ1 + 0.17)], 0.015, seg=6)
+    for h, x in ((-0.10, 1.19), (-0.30, 1.26), (-0.50, 1.31)):
+        box(ROOM, 'cab_step', 'iron', (0.25, 0.07, 0.30), (s * x, h, CZ0 + 0.28), 0.012, 1)
+    tube(ROOM, 'cab_grab', 'brass',
+         [(1.30 * s, 0.19, CZ0 + 0.17), (1.36 * s, 0.25, CZ0 + 0.17),
+          (1.36 * s, 0.81, CZ0 + 0.17), (1.30 * s, 0.88, CZ0 + 0.17)], 0.014, seg=6)
 
 BY = 1.2
 lathe_x('ink_boiler', 'body', [(0, 0), (0.78, 0), (0.78, BZ1 - CZ1), (0, BZ1 - CZ1)], (0, BY, CZ1), 32)
-for k, z in enumerate((CZ1 + 0.3, CZ1 + 1.6, CZ1 + 2.9)):
+for k, z in enumerate((CZ1 + 0.3, CZ1 + 1.6, CZ1 + 2.9, CZ1 + 3.76)):
     lathe_x(f'bband{k}', 'brass', [(0.785, 0), (0.8, 0), (0.8, 0.08), (0.785, 0.08)], (0, BY, z), 32)
 lathe_x('ink_smokebox', 'iron', [(0, 0), (0.82, 0), (0.82, 0.75), (0.7, 0.85), (0, 0.85)], (0, BY, BZ1 - 0.1), 32)
-lathe_x('smokedoor', 'brass', [(0, 0.86), (0.18, 0.86), (0.14, 0.92), (0, 0.93)], (0, BY, BZ1 - 0.1), 16)
+lathe_x('smokebox_door', 'iron', [(0, 0), (0.66, 0), (0.66, 0.035), (0.57, 0.077), (0.33, 0.112), (0, 0.12)],
+        (0, BY, BZ1 + 0.745), 32)
+lathe_x('smokebox_door_rim', 'iron', [(0.61, 0), (0.68, 0), (0.68, 0.045), (0.61, 0.05)],
+        (0, BY, BZ1 + 0.749), 28)
+lathe_x('smokedoor_handle', 'brass', [(0, 0), (0.11, 0), (0.095, 0.055), (0, 0.064)], (0, BY, BZ1 + 0.86), 12)
+for h in (-0.23, 0.23):
+    box(ROOM, 'smokebox_hinge', 'iron', (0.46, 0.061, 0.085), (-0.41, BY + h, BZ1 + 0.814), 0.010, 1)
+    tube(ROOM, 'smokebox_hinge_pin', 'brass', [(-0.63, BY + h - 0.058, BZ1 + 0.855),
+                                             (-0.63, BY + h + 0.058, BZ1 + 0.855)], 0.022, seg=6)
+for k in range(14):
+    a = k * math.tau / 14
+    lathe_x('smokebox_rivet', 'iron', [(0, 0), (0.020, 0), (0.016, 0.014), (0, 0.014)],
+            (0.64 * math.cos(a), BY + 0.64 * math.sin(a), BZ1 + 0.79), 5)
 lathe(ROOM, 'ink_chimney', 'iron', [(0, 0), (0.26, 0), (0.2, 0.25), (0.2, 0.75), (0.32, 1.05), (0.3, 1.1), (0, 1.1)],
       (0, BY + 0.7, BZ1 + 0.3), 20, True)
 lathe(ROOM, 'chimney_rim', 'brass', [(0.29, 1.03), (0.35, 1.06), (0.33, 1.12), (0.27, 1.1)], (0, BY + 0.7, BZ1 + 0.3), 20, True)
 lathe(ROOM, 'ink_dome', 'brass', [(0, 0), (0.42, 0), (0.36, 0.25), (0.22, 0.45), (0, 0.5)], (0, BY + 0.68, CZ1 + 2.2), 20, True)
 lathe(ROOM, 'ink_sanddome', 'body', [(0, 0), (0.34, 0), (0.28, 0.2), (0, 0.32)], (0, BY + 0.7, CZ1 + 1.0), 18, True)
 lathe(ROOM, 'whistle', 'brass', [(0, 0), (0.05, 0), (0.05, 0.25), (0.08, 0.3), (0, 0.32)], (0.25, BY + 0.72, CZ1 + 0.35), 10, True)
+for s in (-1, 1):
+    lathe(ROOM, 'safety_valve', 'brass', [(0, 0), (0.068, 0), (0.068, 0.04), (0.042, 0.075),
+                                        (0.042, 0.14), (0.063, 0.16), (0.058, 0.186), (0, 0.19)],
+          (s * 0.13, BY + 0.75, CZ1 + 0.56), 10, True)
 lathe_x('ink_headlamp_body', 'brass', [(0, 0), (0.17, 0), (0.17, 0.3), (0, 0.3)], (0, BY + 1.0, BZ1 + 0.45), 16)
 lathe_x('headlamp', 'headlamp', [(0, 0.3), (0.15, 0.3), (0, 0.31)], (0, BY + 1.0, BZ1 + 0.45), 16)
 for x in (-1, 1):
+    seam = frame((x * 0.766, BY - 0.14, (CZ1 + BZ1) / 2), (0, 0, -x), (x, 0, 0))
+    rivets(seam, 'boiler_seam', -1.83, 1.83, 0, step=0.27, mat='body', seg=5)
     box(ROOM, f'runboard{x}', 'iron', (0.32, 0.05, BZ1 - CZ1 + 0.6), (x * 1.0, 0.42, (CZ1 + BZ1) / 2 + 0.2), 0.01)
     box(ROOM, f'runedge{x}', 'brass', (0.03, 0.06, BZ1 - CZ1 + 0.6), (x * 1.16, 0.42, (CZ1 + BZ1) / 2 + 0.2), 0.005)
     tube(ROOM, f'handrail{x}', 'brass', [(x * 0.86, BY + 0.35, CZ1 + 0.1), (x * 0.86, BY + 0.35, BZ1 - 0.1)], 0.018, up=(0, 1, 0))
+    for z in (CZ1 + 0.28, CZ1 + 1.42, CZ1 + 2.55, BZ1 - 0.27):
+        tube(ROOM, 'handrail_stanchion', 'brass', [(x * 0.68, BY + 0.35, z), (x * 0.86, BY + 0.35, z)],
+             0.013, up=(0, 1, 0), seg=6)
+    tube(ROOM, 'steam_pipe', 'iron', [(x * 0.57, 1.35, BZ1 + 0.48), (x * 0.76, 1.28, BZ1 + 0.48),
+                                    (x * 0.92, 1.09, BZ1 + 0.46), (x * 0.94, 0.32, BZ1 + 0.39)], 0.049,
+         up=(0, 0, 1), seg=8)
+    tube(ROOM, 'feedwater_pipe', 'brass', [(x * 0.86, 0.78, CZ1 - 0.1), (x * 0.77, 0.77, CZ1 + 0.12),
+                                        (x * 0.71, 0.88, CZ1 + 0.31), (x * 0.72, 0.91, BZ1 - 0.30),
+                                        (x * 0.69, 1.05, BZ1 - 0.14)], 0.023, up=(0, 1, 0), seg=7)
 box(ROOM, 'loco_frame', 'iron', (1.5, 0.35, BZ1 - CZ0 + 1.0), (0, 0.05, (CZ0 + BZ1) / 2 + 0.4), 0.02)
 box(ROOM, 'beam', 'iron', (2.4, 0.3, 0.15), (0, -0.05, BZ1 + 1.0), 0.02)
 for x in (-0.85, 0.85):
     lathe(frame_axes((x, -0.05, BZ1 + 1.08), (1, 0, 0), (0, 0, 1)), f'lbuf{x}', 'brass',
           [(0, 0), (0.12, 0), (0.12, 0.2), (0.07, 0.2), (0.07, 0.32), (0, 0.32)], (0, 0, 0), 14, True)
 DR = 0.6
-for k, z in enumerate((CZ1 + 0.45, CZ1 + 1.75, CZ1 + 3.05)):
-    wheelset(z, DR, f'dw{k}', 0.74)
-for x in (-0.86, 0.86):
-    box(ROOM, f'rod{x}', 'brass', (0.04, 0.08, 2.75), (x, RAIL + DR - 0.15, CZ1 + 1.75), 0.01)
+DRIVERS = (CZ1 + 0.45, CZ1 + 1.75, CZ1 + 3.05)
+PIN_Y, CYL_Y = RAIL + DR - 0.18, 0.13
+for k, z in enumerate(DRIVERS):
+    wheelset(z, DR, f'dw{k}', 0.74, driving=True)
+for s in (-1, 1):
+    for z in DRIVERS:
+        pin = frame_axes((0.77 * s, PIN_Y, z), (0, 0, 1), (s, 0, 0))
+        lathe(pin, 'ink_crank_boss', 'wheel', [(0, 0), (0.074, 0), (0.074, 0.112), (0, 0.112)],
+              (0, 0, 0), 12, True)
+        lathe(pin, 'crank_pin', 'brass', [(0, 0.115), (0.047, 0.115), (0.047, 0.177), (0, 0.177)],
+              (0, 0, 0), 10, True)
+    link('coupling_rod', 'iron', s * 0.846, (PIN_Y, DRIVERS[0] - 0.06), (PIN_Y, DRIVERS[-1] + 0.06), 0.10, 0.046)
+    crosshead_z = BZ1 - 0.62
+    link('main_rod', 'iron', s * 0.905, (PIN_Y, DRIVERS[1]), (CYL_Y, crosshead_z), 0.113, 0.05)
+    lathe_x('piston_cylinder', 'iron', [(0, 0), (0.199, 0), (0.23, 0.065), (0.23, 0.58), (0.198, 0.65), (0, 0.65)],
+            (s * 0.905, CYL_Y, BZ1 + 0.065), 18)
+    for z in (BZ1 + 0.055, BZ1 + 0.674):
+        lathe_x('cylinder_cover', 'iron', [(0, 0), (0.224, 0), (0.224, 0.053), (0.202, 0.066), (0, 0.066)],
+                (s * 0.905, CYL_Y, z), 18)
+    for k in range(8):
+        a = k * math.tau / 8
+        lathe_x('cylinder_bolt', 'brass', [(0, 0), (0.022, 0), (0.022, 0.022), (0, 0.022)],
+                (s * 0.905 + 0.177 * math.cos(a), CYL_Y + 0.177 * math.sin(a), BZ1 + 0.73), 6)
+    lathe_x('piston_rod', 'brass', [(0, 0), (0.033, 0), (0.033, BZ1 + 0.1 - crosshead_z), (0, BZ1 + 0.1 - crosshead_z)],
+            (s * 0.905, CYL_Y, crosshead_z), 10)
+    box(ROOM, 'crosshead', 'iron', (0.14, 0.16, 0.22), (s * 0.905, CYL_Y, crosshead_z), 0.02, 1)
+    for dy in (-0.10, 0.10):
+        box(ROOM, 'crosshead_guide', 'iron', (0.09, 0.046, 1.25),
+            (s * 0.905, CYL_Y + dy, BZ1 - 0.53), 0.008, 1)
 wheelset(BZ1 + 0.55, 0.34, 'lead')
-box(ROOM, 'cylinder_box', 'iron', (2.0, 0.45, 0.7), (0, 0.15, BZ1 + 0.4), 0.06, 2)
+box(ROOM, 'cylinder_saddle', 'iron', (1.52, 0.32, 0.64), (0, 0.16, BZ1 + 0.4), 0.05, 1)
 
 geo.empty('P_chimney', (0, BY + 0.7 + 1.12, BZ1 + 0.3))
 
