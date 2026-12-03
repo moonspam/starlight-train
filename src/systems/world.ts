@@ -7,7 +7,7 @@ type Coordinates = Pick<GeolocationCoordinates, 'latitude' | 'longitude'>;
 const SEOUL: Coordinates = { latitude: 37.5665, longitude: 126.9780 };
 const DEFAULT: Conditions = { weather: 'clear', intensity: 0, windSpeed: 3, temperature: 8 };
 const WEATHER: Weather[] = ['clear', 'cloudy', 'rain', 'snow', 'fog', 'storm'];
-const STATIONS: StationId[] = ['wheat', 'mirrorLake', 'frostForest', 'cloudSea', 'flowerGarden'];
+export const STATIONS: StationId[] = ['wheat', 'mirrorLake', 'frostForest', 'cloudSea', 'flowerGarden'];
 const weatherLocation = Symbol('weatherLocation');
 type LocationLabel = '서울' | '내 위치';
 type WeatherReading = Conditions & { locationLabel?: LocationLabel };
@@ -75,7 +75,7 @@ export function parseOverrides(params: URLSearchParams) {
 }
 
 /** 운행표의 한 구간(ms)과 그 가운데의 정차 시각. routeAt과 같아야 한다 */
-const SEGMENT = 420_000;
+export const SEGMENT = 420_000;
 export function arrivalShift(nowMs: number, seconds: number) {
   return (((SEGMENT / 2 - seconds * 1000 - nowMs) % SEGMENT) + SEGMENT) % SEGMENT;
 }

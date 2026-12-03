@@ -1,7 +1,7 @@
 // 하늘 돔 (TSL). 해 고도로 낮·노을·밤 색을 잇고, 해·달(위상)·별·은하수·손그림풍 구름·안개를 그린다.
 import * as THREE from 'three/webgpu';
 import {
-  asin, cameraPosition, clamp, cos, cross, dot, texture, uv, exp, float, floor, fract, hash, length, max, mix, mx_fractal_noise_float, normalize,
+  Fn, If, asin, cameraPosition, clamp, cos, cross, dot, texture, uv, exp, float, floor, fract, hash, length, max, mix, mx_fractal_noise_float, normalize,
   positionLocal, positionWorld, pow, sin, smoothstep, sqrt, step, time, vec2, vec3,
 } from 'three/tsl';
 import { U } from './env';
@@ -33,6 +33,27 @@ export interface SkyTextures { night?: THREE.Texture; clouds?: THREE.Texture }
 /** 밤하늘 그림을 돌려 은하수 아치를 남쪽(큰 창·테라스 쪽)에 둔다 (0..1 = 한 바퀴) */
 const NIGHT_U = 0.25; // 그림 가운데(은하수 꼭대기)가 남쪽(-z, 테라스 정면)에, 양 끝 줄기는 동·서(부스 창)에 오게
 
+const aurora = Fn(([d]: [N]) => {
+  const light = vec3(0).toVar();
+  If(U.aurora.greaterThan(0), () => {
+    const x = d.x;
+    const t = U.auroraTime.mul(.045);
+    const base = sin(x.mul(9).add(t)).mul(.037)
+      .add(sin(x.mul(17).sub(t.mul(.61))).mul(.024)).add(.18);
+    const y = d.y.sub(base);
+    const folds = sin(x.mul(72).add(sin(x.mul(16).sub(t)).mul(2)));
+    const rays = sin(x.mul(235).add(folds.mul(2)).add(t.mul(1.6))).mul(.22)
+      .add(folds.mul(.16)).add(.62);
+    const height = folds.mul(.065).add(.24);
+    const curtain = smoothstep(-.035, .015, y).mul(smoothstep(0, 1, y.div(height)).oneMinus());
+    const north = smoothstep(.42, .85, d.z).mul(smoothstep(.26, .75, x.abs()).oneMinus());
+    const emerald = mix(vec3(.028, .32, .13), vec3(.032, .21, .29), folds.mul(.5).add(.5));
+    const color = mix(emerald, vec3(.18, .053, .29), smoothstep(.065, .21, y));
+    light.assign(color.mul(curtain.mul(north).mul(rays).mul(U.aurora)));
+  });
+  return light;
+});
+
 function skyColor(d: N, low = false, tex: SkyTextures = {}, suv?: THREE.Node<'vec2'>): N {
   const up = max(d.y, 0);
   const night = float(1).sub(U.day);
@@ -52,7 +73,7 @@ function skyColor(d: N, low = false, tex: SkyTextures = {}, suv?: THREE.Node<'ve
   const md = U.moonDir;
   const right = normalize(cross(md, vec3(0, 1, 0.0001)));
   const upv = cross(right, md);
-  const R = 0.028;
+  const R = 0.04;
   const mx = dot(d, right).div(R), my = dot(d, upv).div(R);
   const rr = mx.mul(mx).add(my.mul(my));
   const facing = step(0, dot(d, md));
@@ -85,7 +106,9 @@ function skyColor(d: N, low = false, tex: SkyTextures = {}, suv?: THREE.Node<'ve
   } else {
     col = col.add(mwCol.mul(mw).mul(0.6).add(vec3(0.85, 0.9, 1.0).mul(starAmt)).mul(night).mul(clear).mul(smoothstep(0.0, 0.12, up)));
   }
-  col = col.add(moon.add(vec3(0.6, 0.65, 0.9).mul(mGlow)).mul(night.mul(0.85).add(0.15)));
+  const moonVisibility = smoothstep(.22, .65, U.cloud).oneMinus().mul(U.veil.oneMinus());
+  col = col.add(moon.add(vec3(0.6, 0.65, 0.9).mul(mGlow)).mul(night.mul(0.85).add(0.15)).mul(moonVisibility));
+  col = col.add(aurora(d));
   col = col.add(sun.mul(smoothstep(-0.02, 0.02, d.y)));
 
   // 손그림풍 구름: 평면 투영 fbm, 경계를 또렷하게 (2톤)
@@ -134,6 +157,9 @@ function skyColor(d: N, low = false, tex: SkyTextures = {}, suv?: THREE.Node<'ve
 }
 
 export function skyMaterial(quality: 'low' | 'medium' | 'high' = 'high', tex: SkyTextures = {}) {
+  for (const image of [tex.night, tex.clouds]) {
+    if (image) image.wrapT = THREE.ClampToEdgeWrapping;
+  }
   const m = new THREE.MeshBasicNodeMaterial({ side: THREE.BackSide, depthWrite: false });
   m.colorNode = skyColor(normalize(positionLocal), quality === 'low', tex, uv());
   return m;

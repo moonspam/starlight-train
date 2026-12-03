@@ -1,6 +1,7 @@
 // WorldState → 환경 uniform. 시간대별 에셋 없이 해 고도 하나로 낮·노을·밤을 잇는다.
 import * as THREE from 'three/webgpu';
 import type { Quality, WorldState } from '../types';
+import { auroraAt } from "../systems/aurora";
 import { U } from '../shaders/env';
 
 /** 한 주기(progress 0→1, 7분) 동안 달리는 거리. 정자는 한 주기에 한 번 지나간다. */
@@ -17,6 +18,8 @@ function dirFrom(altitude: number, azimuth: number, out = new THREE.Vector3()) {
 
 // 개발용 덮어쓰기: ?quality=low|medium|high, ?sun=<고도 도>, ?sunaz=<방위 도> (시간대 확인용)
 const q = new URLSearchParams(location.search);
+const auroraOverride = q.has("aurora") ? q.get("aurora") !== "0" : undefined;
+export let auroraEvent: number | undefined;
 const QUALITIES: Quality[] = ['low', 'medium', 'high'];
 const qParam = q.get('quality') as Quality | null;
 const forcedQuality = qParam && QUALITIES.includes(qParam) ? qParam : null;
@@ -74,6 +77,10 @@ function ease(target: typeof eased, weather: WorldState['weather'], dt: number) 
 export function updateEnv(s: WorldState, dt: number) {
   env.time += dt;
   const alt = forcedSun ?? s.sun.altitude;
+  const aurora = auroraAt(s.now.getTime(), alt, s.weather, s.station, auroraOverride);
+  auroraEvent = aurora?.id;
+  U.aurora.value = aurora?.strength ?? 0;
+  U.auroraTime.value = auroraOverride ? env.time : aurora?.seconds ?? 0;
   const day = THREE.MathUtils.smoothstep(alt, -0.12, 0.2);
   const dusk = Math.max(0, 1 - Math.abs(alt - 0.02) / 0.16) * (1 - day * 0.5);
   dirFrom(alt, forcedAz ?? s.sun.azimuth, U.sunDir.value);

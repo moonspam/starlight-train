@@ -9,6 +9,8 @@ export const U = {
   sunDir: uniform(new THREE.Vector3(0, -1, 0)),
   moonDir: uniform(new THREE.Vector3(0, 1, 0)),
   moonPhase: uniform(0.5),
+  aurora: uniform(0),
+  auroraTime: uniform(0),
   moonIllum: uniform(1),
   zenith: uniform(new THREE.Color()),  // 하늘 꼭대기 색 (선형)
   horizon: uniform(new THREE.Color()), // 지평선 색 = 안개 색

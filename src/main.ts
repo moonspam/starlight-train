@@ -1,7 +1,7 @@
 // 진입점. scene, systems, ui를 잇기만 한다.
 import * as THREE from 'three/webgpu';
 import { createCabin, createPost, createStation, createStationSwap } from './scene';
-import { cameraEffects } from './scene/env';
+import { auroraEvent, cameraEffects } from './scene/env';
 import { createFpsGovernor, createSound, createWorld, detectQuality } from './systems';
 import { getLocationLabel } from './systems/world';
 import { createHud, stationNames } from './ui';
@@ -312,6 +312,7 @@ document.addEventListener('visibilitychange', () => {
   if (!document.hidden) skipSample = true;
 });
 let lastFrame = 0;
+let notedAurora: number | undefined;
 renderer.setAnimationLoop((t) => {
   // 멍 모드는 충전 중 오래 켜 두니 발열을 줄이려 30fps로 제한한다
   if (mode === 'ambient' && t - lastFrame < 1000 / 30 - 1) return;
@@ -335,6 +336,10 @@ renderer.setAnimationLoop((t) => {
   hud.tick(state);
   shareSky(state);
   cabin.update(state, dt);
+  if (who && auroraEvent !== undefined && auroraEvent !== notedAurora) {
+    notedAurora = auroraEvent;
+    hud.note("북쪽 하늘에 오로라가 피었어요.");
+  }
   swap.station.update(state, dt);
   // 멍 모드는 안팎 장면이 번갈아 바뀌어도 소리는 객실에서 듣는 그대로 둔다 (장면마다 소리가 출렁이지 않게)
   const where = heading === 'ambient' || !cameraEffects.outside ? 'cabin' : heading === 'terrace' ? 'terrace' : 'outside';

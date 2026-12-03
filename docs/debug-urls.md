@@ -16,6 +16,8 @@
 | 풍경을 멈추고 사진 찍기 | `progress=0.3` |
 | 폭풍 (천둥·비) | `weather=storm` |
 | 달이 뜬 구름바다 | `station=cloudSea&time=23:00&sun=-25&weather=clear&moon=16&moonaz=270&moonphase=0.5` |
+| 서리숲 오로라 (북쪽 하늘) | `station=frostForest&time=23:00&sun=-25&weather=clear&aurora` |
+| 거울호수 오로라 반사 (WebGL 저품질) | `station=mirrorLake&time=23:00&sun=-25&weather=clear&aurora&webgl&quality=low` |
 | 친구가 탄 객실 흉내 | `riders=2,5` |
 
 ## 장면과 운행
@@ -37,6 +39,7 @@
 | `moon` | 고도(도) | 달 높이를 강제한다 |
 | `moonaz` | 방위(도) | 달 방위. 90은 객실 왼쪽(부스 A) 창 쪽, 270은 오른쪽 창 쪽 |
 | `moonphase` | 0~1 | 달 위상. 0 삭, 0.25 상현, 0.5 보름, 0.75 하현 |
+| `aurora` | 생략 또는 `0` | `?aurora`는 즉시 켜고 `?aurora=0`은 끈다. 자동 판정은 옵션을 빼면 돌아온다. |
 
 ## 날씨
 
