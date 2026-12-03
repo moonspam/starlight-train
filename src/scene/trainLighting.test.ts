@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { U } from '../shaders/env';
-import { trainSun, updateTrainSun } from './trainLighting';
+import { invalidateTrainShadow, trainExteriorView, trainSun, updateTrainSun } from './trainLighting';
 
 it('refreshes the train shadow only for high exterior views in sunlight', () => {
   U.day.value = 1;
@@ -11,15 +11,21 @@ it('refreshes the train shadow only for high exterior views in sunlight', () => 
   expect(trainSun.shadow.needsUpdate).toBe(false);
   updateTrainSun('high', false);
   expect(trainSun.shadow.needsUpdate).toBe(false);
+  expect(trainExteriorView.value).toBe(0);
 
   updateTrainSun('high', true);
   expect(trainSun.shadow.needsUpdate).toBe(true);
+  expect(trainExteriorView.value).toBe(1);
   trainSun.shadow.needsUpdate = false; // 렌더러가 그림자 맵을 그린 뒤
   updateTrainSun('high', true);
   expect(trainSun.shadow.needsUpdate).toBe(false);
+  invalidateTrainShadow(); // 차양이 이동하면 해 방향이 같아도 다시 그린다.
+  expect(trainSun.shadow.needsUpdate).toBe(true);
+  trainSun.shadow.needsUpdate = false;
   U.sunDir.value.set(1, 1, 1).normalize();
   updateTrainSun('high', true);
   expect(trainSun.shadow.needsUpdate).toBe(true);
   updateTrainSun('low', true);
+  invalidateTrainShadow();
   expect(trainSun.shadow.needsUpdate).toBe(false);
 });

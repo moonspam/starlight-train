@@ -6,7 +6,7 @@ import { outdoorFog, skyMaterial } from '../../shaders/sky';
 import { noInk, rgb, toon } from '../../shaders/toon';
 import { LOOP, quality, setQuality as setEnvQuality } from '../env';
 import { disposeTree, gltfLoader, lampsOf, loadTexture, releaseDraco, texUrl, useDraco } from '../loader';
-import { receiveTrainShadow } from '../trainLighting';
+import { invalidateTrainShadow, receiveTrainShadow } from '../trainLighting';
 import { boxes, farTrack, hillRing, nearBands } from './common';
 import stationUrl from './wheatStation.glb?url';
 import { FONT, fontReady } from '../../font';
@@ -84,6 +84,8 @@ export function createWheat(): StationScene {
   let sleepers: THREE.InstancedMesh | undefined;
   const cropTiles = new THREE.Group();
   const stopZ = uniform(0);
+  const canopyCasters: THREE.Mesh[] = [];
+  let shadowCanopyZ = Infinity;
   let sky: THREE.Mesh<THREE.SphereGeometry, THREE.MeshBasicNodeMaterial> | undefined;
   let skyTextures = {};
   let tier: Quality = 'high';
@@ -103,6 +105,7 @@ export function createWheat(): StationScene {
   }
 
   function cleanup() {
+    if (Number.isFinite(shadowCanopyZ)) invalidateTrainShadow();
     sleepers?.dispose();
     for (const mound of cropTiles.children) (mound as THREE.InstancedMesh).dispose();
     disposeTree(root);
@@ -260,6 +263,7 @@ export function createWheat(): StationScene {
         const orig = o.material as THREE.Material;
         const custom = stationMats.get(orig.name);
         if (custom) o.material = custom;
+        if (orig.name === 'roof') canopyCasters.push(o);
         orig.dispose();
       }
     });
@@ -307,6 +311,14 @@ export function createWheat(): StationScene {
     update(state) {
       cropTiles.position.z = -(state.progress * LOOP % TILE);
       stopZ.value = stop.position.z = (0.5 - state.progress) * LOOP;
+      // 승강장 차양이 그림자 카메라 근처를 지날 때만 다시 굽는다.
+      const canopyZ = Math.abs(stopZ.value - 4.5) < 38 ? stopZ.value : Infinity;
+      const active = Number.isFinite(canopyZ);
+      if (active !== Number.isFinite(shadowCanopyZ) || Math.abs(canopyZ - shadowCanopyZ) > 0.024) {
+        for (const mesh of canopyCasters) mesh.castShadow = active;
+        shadowCanopyZ = canopyZ;
+        invalidateTrainShadow();
+      }
       if (sleepers) sleepers.position.z = -(state.progress * LOOP % 0.75);
     },
     dispose() {

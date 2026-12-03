@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import {
-  abs, dot, float, Fn, If, max, mix, normalWorld, positionWorld, reflectVector, roughness, shadow, smoothstep, uniform, vec3,
+  abs, dot, float, Fn, If, mix, normalWorld, positionWorld, reflectVector, roughness, shadow, smoothstep, uniform, vec3,
 } from 'three/tsl';
 import { U } from '../shaders/env';
 import { sunAmount } from '../shaders/toon';
@@ -21,6 +21,7 @@ trainSun.shadow.autoUpdate = false;
 
 const shadowEnabled = uniform(0);
 const reflectionDetail = uniform(1);
+export const trainExteriorView = uniform(0);
 const sunShadow = shadow(trainSun);
 const trainShadow = Fn(() => {
   const visibility = float(1).toVar();
@@ -46,13 +47,19 @@ export function updateTrainSun(tier: Quality, outside: boolean) {
   }
   if (!enabled) trainSun.shadow.needsUpdate = false;
   shadowEnabled.value = Number(enabled);
+  trainExteriorView.value = Number(outside);
   reflectionDetail.value = tier === 'low' ? 0 : 1;
 }
 
 export function disposeTrainShadow() {
   shadowEnabled.value = 0;
+  trainExteriorView.value = 0;
   trainSun.shadow.needsUpdate = false;
   sunShadow.dispose();
+}
+
+export function invalidateTrainShadow() {
+  if (shadowEnabled.value) trainSun.shadow.needsUpdate = true;
 }
 
 /** 역의 기존 색에 열차가 가린 햇빛만 감쇠한다. */
@@ -60,9 +67,9 @@ export function receiveTrainShadow(material: THREE.MeshBasicNodeMaterial) {
   const factor = Fn(() => {
     const shade = float(1).toVar();
     If(shadowEnabled.greaterThan(0).and(abs(positionWorld.x).lessThan(13)).and(abs(positionWorld.z.sub(center.z)).lessThan(16)), () => {
-      const facing = max(dot(normalWorld, U.sunDir), 0);
+      const facing = smoothstep(0.02, 0.4, dot(normalWorld, U.sunDir));
       const edge = smoothstep(13, 10, abs(positionWorld.x)).mul(smoothstep(16, 13, abs(positionWorld.z.sub(center.z))));
-      shade.subAssign(trainShadow.oneMinus().mul(sunAmount()).mul(facing).mul(edge).mul(0.55));
+      shade.subAssign(trainShadow.oneMinus().mul(sunAmount()).mul(facing).mul(edge).mul(0.76));
     });
     return shade;
   })();
@@ -73,18 +80,20 @@ export function receiveTrainShadow(material: THREE.MeshBasicNodeMaterial) {
 class TrainSky extends THREE.LightingNode {
   override setup(builder: THREE.NodeBuilder) {
     const { iblIrradiance, radiance } = builder.context as { iblIrradiance: RGB; radiance: RGB };
+    const outsideNight = U.day.oneMinus().mul(trainExteriorView);
     const sky = (height: THREE.Node<'float'>) => {
       const color = mix(U.horizon, U.zenith, smoothstep(0, 1, height));
       const neutral = vec3(dot(color, vec3(0.2126, 0.7152, 0.0722)));
-      return mix(neutral, color, 0.46).mul(mix(0.7, 1.15, U.day));
+      return mix(neutral, color, mix(0.46, 0.25, outsideNight)).mul(mix(0.7, 1.15, U.day).add(outsideNight.mul(0.18)));
     };
     const fill = sky(normalWorld.y.mul(0.5).add(0.45));
     const up = normalWorld.y.toVar();
     If(reflectionDetail.greaterThan(0), () => {
       up.assign(mix(up, reflectVector.y, roughness.oneMinus()));
     });
-    iblIrradiance.addAssign(fill.mul(mix(0.95, 3.4, U.day)));
-    radiance.addAssign(sky(up).mul(mix(0.45, 1, reflectionDetail)).mul(smoothstep(-1, 0.15, up).mul(0.75).add(0.25)));
+    iblIrradiance.addAssign(fill.mul(mix(0.95, 3.4, U.day).add(outsideNight.mul(3.7))));
+    radiance.addAssign(sky(up).mul(outsideNight.mul(0.5).add(1)).mul(mix(0.45, 1, reflectionDetail))
+      .mul(smoothstep(-1, 0.15, up).mul(0.75).add(0.25)));
     return null;
   }
 }
