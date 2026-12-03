@@ -1,4 +1,4 @@
-import type { Sound } from '../types';
+import type { Sound, WorldState } from '../types';
 
 // The shutter uses the train's unlocked audio context and existing noise buffer.
 export let playShutter = () => {};
@@ -33,11 +33,44 @@ export function setMuted(on: boolean) {
   changed();
 }
 
+type TrainPosition = Pick<WorldState, 'station' | 'progress'>;
+const BRAKING = 0.485;
+const STOP = 0.5;
+
+export function stationSound(previous: TrainPosition | undefined, current: TrainPosition) {
+  if (!previous || previous.station !== current.station || previous.progress >= current.progress) return;
+  if (previous.progress === STOP && current.progress <= 1 - BRAKING) return 'departure';
+  if (previous.progress < STOP && current.progress === STOP) return 'hiss';
+  if (previous.progress <= BRAKING && current.progress > BRAKING && current.progress < STOP) return 'brake';
+}
+
+const recordings = ['wheels', 'rain', 'crickets', 'brake', 'hiss', 'whistle', 'departure', 'thunder-roll', 'thunder-clap'] as const;
+type Recording = typeof recordings[number];
+
 export function createSound(): Sound {
   let audio: AudioContext | undefined;
+  let ambient: GainNode;
   let wheels: GainNode;
+  let wheelSource: AudioBufferSourceNode | undefined;
   let rain: GainNode;
+  let crickets: GainNode;
   let wind: GainNode;
+  let previous: TrainPosition | undefined;
+  let departureEnd = 0;
+  let thunderAt = 0;
+  let thunder: 'thunder-roll' | 'thunder-clap' = Math.random() < 0.5 ? 'thunder-roll' : 'thunder-clap';
+  const decoded: Partial<Record<Recording, AudioBuffer>> = {};
+
+  function playRecording(name: Recording, when: number, loop?: GainNode) {
+    const buffer = decoded[name];
+    if (!audio || !buffer) return;
+    const source = audio.createBufferSource();
+    source.buffer = buffer;
+    source.loop = !!loop;
+    source.connect(loop ?? ambient);
+    source.start(when);
+    return source;
+  }
 
   return {
     start() {
@@ -54,7 +87,8 @@ export function createSound(): Sound {
       document.addEventListener('visibilitychange', resumeWhenVisible);
 
       // 환경음과 음악은 따로 묶어 크기를 따로 조절한다. 음악은 날씨와 무관하게 이어진다 (update가 건드리지 않는다)
-      const ambient = context.createGain(), music = context.createGain(), master = context.createGain();
+      ambient = context.createGain();
+      const music = context.createGain(), master = context.createGain();
       master.gain.value = muted ? 0 : 1; // 음소거로 탔으면 처음부터 0이다 (켰다가 줄이면 그 사이에 소리가 샌다)
       master.connect(context.destination);
       ambient.connect(master);
@@ -75,34 +109,38 @@ export function createSound(): Sound {
 
       const rate = context.sampleRate;
       const noise = context.createBuffer(1, 4 * rate, rate);
-      const clatter = context.createBuffer(1, 4 * rate, rate);
       const hiss = noise.getChannelData(0);
-      const track = clatter.getChannelData(0);
-      for (let i = 0; i < hiss.length; i++) {
-        const time = i / rate;
-        const beat = time % 0.5;
-        const envelope = Math.exp(-beat * 55) + 0.65 * Math.exp(-Math.abs(beat - 0.13) * 90);
-        hiss[i] = Math.random() * 2 - 1;
-        track[i] = envelope * (0.55 * Math.sin(2 * Math.PI * 74 * time) + 0.45 * hiss[i]);
-      }
+      for (let i = 0; i < hiss.length; i++) hiss[i] = Math.random() * 2 - 1;
 
-      function play(buffer: AudioBuffer, type: BiquadFilterType, frequency: number, volume: number) {
-        const source = context.createBufferSource();
-        source.buffer = buffer;
-        source.loop = true;
-        const filter = context.createBiquadFilter();
-        filter.type = type;
-        filter.frequency.value = frequency;
-        const gain = context.createGain();
-        gain.gain.value = volume;
-        source.connect(filter).connect(gain).connect(ambient);
-        source.start();
-        return gain;
+      wheels = context.createGain();
+      rain = context.createGain();
+      crickets = context.createGain();
+      wind = context.createGain();
+      for (const gain of [wheels, rain, crickets, wind]) {
+        gain.gain.value = 0;
+        gain.connect(ambient);
       }
+      const windSource = context.createBufferSource();
+      windSource.buffer = noise;
+      windSource.loop = true;
+      const windFilter = context.createBiquadFilter();
+      windFilter.type = 'lowpass';
+      windFilter.frequency.value = 360;
+      windSource.connect(windFilter).connect(wind);
+      windSource.start();
 
-      wheels = play(clatter, 'lowpass', 800, 0.17);
-      rain = play(noise, 'highpass', 1400, 0);
-      wind = play(noise, 'lowpass', 360, 0);
+      for (const name of recordings) {
+        const url = new URL(`../../assets/audio/sfx/${name}.mp3`, import.meta.url);
+        void fetch(url).then(response => {
+          if (!response.ok) throw new Error(`SFX ${name}: ${response.status}`);
+          return response.arrayBuffer();
+        }).then(data => context.decodeAudioData(data)).then(buffer => {
+          decoded[name] = buffer;
+          if (name === 'wheels') wheelSource = playRecording(name, context.currentTime, wheels);
+          if (name === 'rain') playRecording(name, context.currentTime, rain);
+          if (name === 'crickets') playRecording(name, context.currentTime, crickets);
+        }).catch(error => console.warn('Could not load train sound', name, error));
+      }
       playShutter = () => {
         const source = context.createBufferSource();
         source.buffer = noise;
@@ -121,11 +159,35 @@ export function createSound(): Sound {
     },
     update(state) {
       if (!audio) return;
-      const rolling = Math.min(1, Math.sqrt(Math.abs(state.progress - 0.5) / 0.015));
-      wheels.gain.setTargetAtTime(0.17 * rolling, audio.currentTime, 0.35);
-      const wet = state.weather === 'rain' || state.weather === 'storm' || state.weather === 'snow';
-      rain.gain.setTargetAtTime(wet ? state.intensity * 0.12 : 0, audio.currentTime, 6); // 화면의 비처럼 서서히
-      wind.gain.setTargetAtTime(Math.min(1, state.windSpeed / 16) * 0.16, audio.currentTime, 6);
+      const now = audio.currentTime;
+      const cue = stationSound(previous, state);
+      previous = state;
+      if (cue === 'departure') {
+        playRecording('whistle', now);
+        const start = now + 0.8;
+        const source = playRecording(cue, start);
+        if (source?.buffer) departureEnd = start + source.buffer.duration;
+      } else if (cue) playRecording(cue, now);
+
+      const rolling = Math.min(1, Math.sqrt(Math.abs(state.progress - STOP) / (STOP - BRAKING)));
+      const wheelMix = 1 - 0.8 * Math.min(1, Math.max(0, (departureEnd - now) / 3));
+      wheels.gain.setTargetAtTime(0.72 * rolling * wheelMix, now, 0.35);
+      wheelSource?.playbackRate.setTargetAtTime(0.8 + 0.2 * rolling, now, 0.3);
+      const storm = state.weather === 'storm';
+      const wet = state.weather === 'rain' || storm;
+      rain.gain.setTargetAtTime(wet ? state.intensity * 0.72 : 0, now, state.weather === 'snow' ? 0.18 : 6);
+      const insects = !wet && state.weather !== 'snow' && (state.station === 'wheat' || state.station === 'flowerGarden');
+      const night = Math.min(1, Math.max(0, (-state.sun.altitude - 0.06) / 0.12));
+      crickets.gain.setTargetAtTime(insects ? night * (0.2 + 0.8 * (1 - rolling)) : 0, now, 3);
+      wind.gain.setTargetAtTime(Math.min(1, state.windSpeed / 16) * 0.16, now, 6);
+
+      if (!storm) thunderAt = 0;
+      else if (!thunderAt || now >= thunderAt) {
+        if (thunderAt && playRecording(thunder, now)) {
+          thunder = thunder === 'thunder-roll' ? 'thunder-clap' : 'thunder-roll';
+        }
+        thunderAt = now + 15 + Math.random() * 30;
+      }
     },
   };
 }

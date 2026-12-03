@@ -32,3 +32,15 @@ it('starts with sound on when the saved value is missing or broken', async () =>
   expect(sound.muted).toBe(false);
   expect(sound.levels).toEqual({ ambient: 1, music: 0.3 });
 });
+
+it('plays each station cue once while moving through a stop', async () => {
+  const { stationSound } = await import('./sound');
+  const samples = [0.47, 0.486, 0.486, 0.497, 0.5, 0.5, 0.50001, 0.502, 0.52]
+    .map(progress => ({ station: 'wheat' as const, progress }));
+
+  expect(samples.map((current, i) => stationSound(samples[i - 1], current))).toEqual([
+    undefined, 'brake', undefined, undefined, 'hiss', undefined, 'departure', undefined, undefined,
+  ]);
+  expect(stationSound(samples[1], { station: 'flowerGarden', progress: 0.5 })).toBeUndefined();
+  expect(stationSound(samples[4], samples[8])).toBeUndefined();
+});
