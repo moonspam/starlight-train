@@ -113,7 +113,7 @@ export interface World {
   /** 탑승하기 탭 직후 호출. 위치 권한 요청, 날씨 첫 조회, 30분 갱신 시작. 위치 거절·실패 시 서울로 resolve (reject하지 않음). */
   start(): Promise<void>;
   /**
-   * 매 프레임 호출. 개발용 URL 덮어쓰기를 반영한다:
+   * 매 프레임 호출. 개발용 URL 덮어쓰기를 반영한다 (모든 옵션은 docs/debug-urls.md):
    * ?weather=<Weather> &intensity=0..1 &time=HH:MM &temp=<°C> &wind=<m/s>
    * &station=<StationId> &progress=0..1 &transition=0..1 (구름 강도. station을 줘도 켜진다)
    * &arrive[=초] (탑승하고 그만큼 뒤에 역에 선다. 값이 없으면 25초)

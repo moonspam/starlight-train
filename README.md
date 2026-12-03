@@ -89,19 +89,9 @@ npm run build    # 배포용 빌드 (dist/)
 
 ### 미리보기 주소
 
-주소 뒤에 붙여 원하는 장면을 바로 볼 수 있습니다.
+주소 뒤에 붙여 원하는 장면을 바로 볼 수 있습니다. 예: [밤의 거울호수](https://moonspam.github.io/starlight-train/?station=mirrorLake&time=22:00&weather=clear&progress=0.3)
 
-| 옵션 | 뜻 |
-|---|---|
-| `?station=` | 역: `wheat`, `mirrorLake`, `frostForest`, `cloudSea`, `flowerGarden` |
-| `&time=13:00` | 시각 |
-| `&weather=` | 날씨: `clear`, `cloudy`, `rain`, `storm`, `snow`, `fog` (`&intensity=0.8`로 세기) |
-| `&progress=0.3` | 역 사이에서 어디쯤 달리고 있는가 (0~1). 붙이면 풍경이 멈춘다 |
-| `&cat` | 탑승하자마자 고양이 차장이 온다 |
-| `&riders=1,2,3` | 그 자리에 가짜 친구를 앉힌다 (0~7) |
-| `&webgl` | WebGL2로 강제 |
-
-예: [밤의 거울호수](https://moonspam.github.io/starlight-train/?station=mirrorLake&time=22:00&weather=clear&progress=0.3)
+역·시간·날씨·달·정차 소리·가짜 친구 등 모든 옵션은 [docs/debug-urls.md](docs/debug-urls.md)에 정리되어 있습니다.
 
 ## 폴더
 
