@@ -160,8 +160,8 @@ export interface Hud {
   setSeats(mine: number, friends: Record<number, { name: string; away?: boolean; asked?: boolean }>): void;
   /** 자리 바꾸기 카드 (좌석 시점에서만 보인다). null이면 거둔다. ms는 답을 기다리는 시간. */
   showSwap(from: string | null, ms?: number): void;
-  /** 친구 객실: 대화 한 줄을 화면에 더한다. name과 text는 바깥에서 온 글이라 글자 그대로만 보인다. */
-  addChat(name: string, text: string, mine: boolean): void;
+  /** 친구 객실: 대화 한 줄을 화면에 더한다. name과 text는 바깥에서 온 글이라 글자 그대로만 보인다. from(친구 id)이 있으면 그 친구의 색으로 이름을 쓴다. */
+  addChat(name: string, text: string, mine: boolean, from?: string): void;
   /** 잠깐 보이는 안내 한 줄 (초대 주소 복사, 연결 문제 등). ms 뒤에 사라진다 (기본 6초). */
   note(text: string, ms?: number): void;
   /** 검표 도장: 작은 승차권에 발자국 도장이 찍혔다가 사라진다 (좌석 시점에서만 보인다). */

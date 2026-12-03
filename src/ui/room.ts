@@ -1,6 +1,7 @@
 import type { CameraMode, Hud, Rider } from '../types';
 import { CHAT_MAX, letters } from '../net/filter';
 import { icon } from './icon';
+import { friendColor } from './names';
 import { followView } from './viewport';
 import { weatherSign, weatherText } from './weather';
 
@@ -169,6 +170,7 @@ export function createRoomUi(root: HTMLElement, on: { invite(): void; fresh(): v
   };
   // 맨 아래(최신)를 보고 있을 때만 새 말을 따라 내려간다. 위로 올려 읽는 중이면 그 자리를 지킨다
   let follow = true;
+  const colors = new Map<string, string>(); // 친구 id → 이름 색 (한 번 정하면 이 탭에서는 그대로)
   let held: { line: HTMLElement; gap: number } | undefined; // 올려 읽는 중일 때 맨 위에 보이는 줄과 그 위치
   lines.onscroll = () => {
     follow = lines.scrollHeight - lines.scrollTop - lines.clientHeight < 8;
@@ -226,10 +228,15 @@ export function createRoomUi(root: HTMLElement, on: { invite(): void; fresh(): v
     },
     setSeats,
     showSwap,
-    addChat(name: string, text: string, mine: boolean) {
+    addChat(name: string, text: string, mine: boolean, from?: string) {
       const item = document.createElement('li');
       const who = document.createElement('b');
       who.textContent = mine ? `${name} (나)` : name; // 같은 이름을 쓰는 친구가 있어도 내 말은 표시로 가린다
+      if (!mine && from) { // 친구마다 다른 색 (에나는 from이 없어 금색 그대로)
+        const color = colors.get(from) ?? friendColor(from, colors.values());
+        colors.set(from, color);
+        who.style.color = color;
+      }
       item.append(who, ` ${text}`);
       if (mine) item.className = 'train-chat-mine';
       if (mine) follow = true; // 내가 말하면 최신으로 돌아온다

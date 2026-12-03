@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import { clean } from '../net/filter';
 import { NAME_MAX } from '../net/riders';
-import { firstName, NAMES, suggest } from './names';
+import { firstName, FRIEND_COLORS, friendColor, NAMES, suggest } from './names';
 
 test('offers thirty words that pass the name limit and filter unchanged', () => {
   expect(new Set(NAMES).size).toBe(30);
@@ -28,4 +28,12 @@ test('suggests a different word than the ones on the ticket', () => {
     expect(NAMES).toContain(next);
     expect(['별빛', '은하']).not.toContain(next);
   }
+});
+
+test('gives each friend a chat colour that others in the cabin are not using, the same one for the same id', () => {
+  expect(friendColor('abc', [])).toBe(friendColor('abc', []));
+  const colors: string[] = [];
+  for (const id of ['a', 'b', 'c', 'd', 'e', 'f', 'g']) colors.push(friendColor(id, colors));
+  expect(new Set(colors).size).toBe(7); // 일곱 명까지는 겹치지 않는다
+  expect(FRIEND_COLORS).toContain(friendColor('h', colors)); // 여덟째부터는 겹쳐도 색은 있다
 });

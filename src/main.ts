@@ -200,7 +200,7 @@ async function ride(code: string) {
     room = await enterRoom(code, who, seat, {
       riders: showRiders,
       chat(from, text, mine) {
-        hud.addChat(from.name, text, mine);
+        hud.addChat(from.name, text, mine, from.id);
         if (!mine) hud.notify(`${from.name}: ${text}`, 'chat');
       },
       pen: (from, stroke, right) => cabin.friendPen(from, stroke, right),
