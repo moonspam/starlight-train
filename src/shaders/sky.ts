@@ -123,7 +123,7 @@ function skyColor(d: N, low = false, tex: SkyTextures = {}, suv?: THREE.Node<'ve
     const nightTex = texture(tex.night, vec2(su, sv)).rgb.mul(1.15);
     col = mix(col, nightTex, night.mul(clear).mul(smoothstep(-0.01, 0.03, d.y)));
     const brightStars = stars(d, 90, float(.03), .16).mul(1.6);
-    const midStars = stars(d, low ? 101 : 131, float(.065), .18).mul(.67);
+    const midStars = stars(d, low ? 101 : 131, float(.035), .18).mul(.6);
     col = col.add(vec3(.85, .9, 1).mul(brightStars.add(midStars)).mul(night).mul(clear).mul(smoothstep(0, .12, up)));
   } else {
     col = col.add(mwCol.mul(mw).mul(0.6).add(vec3(0.85, 0.9, 1.0).mul(starAmt)).mul(night).mul(clear).mul(smoothstep(0.0, 0.12, up)));
