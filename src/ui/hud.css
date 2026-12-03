@@ -308,9 +308,15 @@
 }
 .train-ticket-links button {
   display: inline-flex;
-  gap: 6px;
+  gap: 5px;
   align-items: center;
   white-space: nowrap;
+  /* 승차권보다 눈에 덜 띄게: 작고 옅게 */
+  min-height: 36px;
+  padding: 5px 11px;
+  font-size: 0.8rem;
+  border-color: #cda26b99;
+  background: #2c2133b3;
 }
 .train-credit .train-credit-link:hover { text-decoration: underline; }
 
