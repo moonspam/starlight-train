@@ -702,7 +702,7 @@ export function createCabin(): Cabin {
       old.dispose();
     }
     const coalCenter = coalBounds.getCenter(new THREE.Vector3());
-    const coalSpill = rgb(0x86e7df).mul(trainNightLight).mul(coalPulse).mul(0.085)
+    const coalSpill = rgb(0x86e7df).mul(trainNightLight).mul(coalPulse).mul(0.15)
       .mul(smoothstep(3.2, 0.8, P.sub(vec3(coalCenter.x, coalCenter.y, coalCenter.z)).length()))
       .mul(smoothstep(coalCenter.y - 0.65, coalCenter.y - 0.05, P.y));
     bodyPaint.emissiveNode = plank.mul(vec3(0.46, 0.28, 0.11)).mul(windowSpill).add(coalSpill);
