@@ -1,7 +1,7 @@
 // 객실: 내부(glb + AO), 열차 외관·기관차, 창유리(김·빗방울), 창 그림 → 별자리, 밖에서 보기·테라스 카메라 연출.
 // 큰 창(-z)이 열차 맨 뒤, 진행 방향 +z. 좌석 시점 카메라 = 승객의 눈 (승객은 그리지 않는다).
 import * as THREE from 'three/webgpu';
-import { abs, float, lights, max, mix, mx_noise_float, normalMap, output, positionWorld, smoothstep, texture, uniform, uv, vec2, vec3 } from 'three/tsl';
+import { abs, float, lights, max, mix, mx_cell_noise_float, mx_noise_float, normalMap, output, positionWorld, sin, smoothstep, texture, time, uniform, uv, vec2, vec3 } from 'three/tsl';
 import type { Cabin, CameraMode, Quality, Stroke, WorldState } from '../types';
 import { U } from '../shaders/env';
 import { fogMode, fogRegrow, frostedDoor, glassMaterial, raindropMaterial } from '../shaders/glass';
@@ -616,6 +616,20 @@ export function createCabin(): Cabin {
     lantern.colorNode = rgb(0xffc77a).mul(U.lamp.mul(4.5).add(1.2));
     const bodyPaint = standard(dirt(plank, dust.mul(0.26).add(soot.mul(0.19)), 0x75685a),
       tex(bodyR, 0.55).r.mul(0.75).add(dust.mul(0.16)), 0, bump(bodyN, 0.55, 0.44));
+    const coal = standard(rgb(0x252321), mix(float(0.45), float(0.84), speckle), 0);
+    // 셀마다 알갱이 위치·색·위상을 고정하고, AO가 낮은 틈에는 옅은 청록빛을 더한다.
+    const grains = P.mul(31);
+    const seed = mx_cell_noise_float(grains);
+    const grainCenter = vec3(seed, seed.mul(7).fract(), seed.mul(17).fract()).mul(0.42).add(0.29);
+    const grain = smoothstep(0.12, 0.27, grains.fract().sub(grainCenter).length()).oneMinus()
+      .mul(smoothstep(0.62, 0.70, seed.mul(19).fract()));
+    const twinkle = sin(time.mul(mix(0.42, 0.88, seed)).add(seed.mul(Math.PI * 2))).mul(0.24).add(0.76);
+    const cyan = rgb(0x9ee5ff);
+    const whiteGold = mix(rgb(0xffffff), rgb(0xffd57a), smoothstep(0.935, 0.97, seed));
+    const color = mix(cyan, whiteGold, smoothstep(0.83, 0.91, seed));
+    const cracks = smoothstep(0.16, 0.58, ao.r).oneMinus().mul(mix(0.42, 1, speckle));
+    coal.emissiveNode = color.mul(grain).mul(twinkle).mul(mix(2.15, 0.48, U.day))
+      .add(cyan.mul(cracks).mul(mix(0.14, 0.035, U.day)));
     const mats: Record<string, THREE.NodeMaterial> = {
       body: bodyPaint,
       brass: standard(dirt(brassColor, soot.mul(0.45), 0x514539),
@@ -626,7 +640,7 @@ export function createCabin(): Cabin {
         tex(ironR, 0.5).r.mul(0.84).add(dust.mul(0.15)), 1, bump(ironN, 0.5, 0.45)),
       wheel: standard(dirt(ironColor.mul(0.68), dust.mul(0.5), 0x695641),
         tex(ironR, 0.5).r.mul(0.8).add(dust.mul(0.24)), 1, bump(ironN, 0.5, 0.38)),
-      coal: standard(rgb(0x252321), mix(float(0.45), float(0.84), speckle), 0),
+      coal,
       deck: standard(tex(floor, 1).rgb.mul(rgb(0xe7cfb5)), tex(floorR, 1).r, 0, bump(floorN, 1, 0.5)),
       railing: standard(brassColor.mul(0.87), tex(brassR, 0.3).r.mul(0.86), 1, bump(brassN, 0.3, 0.32)),
       window: winGlow,
