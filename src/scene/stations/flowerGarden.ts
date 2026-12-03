@@ -84,7 +84,7 @@ export function createFlowerGarden(): StationScene {
     const blades = texture(turf, travelled.div(GRASS_TILE)).rgb;
     grass.colorNode = outdoorFog(mix(vec3(blades.dot(vec3(.3, .6, .1))), blades, .78).mul(TURF_TINT).mul(meadow.mul(.1).add(.95))
       .mul(daylight).add(warm.mul(.35)));
-    const ground = new THREE.Mesh(new THREE.PlaneGeometry(4700, 4700), receiveTrainShadow(grass));
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(4700, 4700), receiveTrainShadow(grass, 0.32));
     ground.rotation.x = -Math.PI / 2;
     ground.position.y = GROUND;
     root.add(ground);

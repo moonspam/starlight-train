@@ -83,7 +83,7 @@ export function createFrostForest(): StationScene {
       smoothstep(3.6, 0.1, positionWorld.xz.sub(vec2(x, lampZ.add(z + SHELTER_Z))).length()).pow(2));
     const warm = rgb(0xff9d39).mul(a.add(b).add(c)).mul(U.lamp).mul(1.6);
     snow.colorNode = outdoorFog(texture(drift, travelled.div(SNOW_TILE)).rgb.mul(1.05).mul(daylight).mul(terrain.mul(0.07).add(0.97)).add(warm));
-    const ground = new THREE.Mesh(new THREE.PlaneGeometry(4600, 4600), receiveTrainShadow(snow));
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(4600, 4600), receiveTrainShadow(snow, 0.28));
     ground.rotation.x = -Math.PI / 2;
     ground.position.y = SNOW_Y;
     root.add(ground);

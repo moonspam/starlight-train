@@ -73,7 +73,7 @@ export function invalidateTrainShadow() {
 }
 
 /** 역의 기존 색에 열차가 가린 햇빛만 감쇠한다. */
-export function receiveTrainShadow(material: THREE.MeshBasicNodeMaterial) {
+export function receiveTrainShadow(material: THREE.MeshBasicNodeMaterial, groundSpill?: number) {
   const factor = Fn(() => {
     const shade = float(1).toVar();
     If(shadowEnabled.greaterThan(0).and(abs(positionWorld.x).lessThan(13)).and(abs(positionWorld.z.sub(center.z)).lessThan(16)), () => {
@@ -84,11 +84,11 @@ export function receiveTrainShadow(material: THREE.MeshBasicNodeMaterial) {
     return shade;
   })();
   material.colorNode = (material.colorNode as RGB).mul(factor);
-  return receiveHeadlamp(material);
+  return receiveHeadlamp(material, groundSpill);
 }
 
 /** 월드에 고정된 헤드램프 원뿔과 가까운 선로 표면이 만나는 부분만 밝힌다. */
-export function receiveHeadlamp(material: THREE.MeshBasicNodeMaterial) {
+export function receiveHeadlamp(material: THREE.MeshBasicNodeMaterial, groundSpill?: number) {
   const spill = Fn(() => {
     const light = float(0).toVar();
     If(trainNightLight.greaterThan(0), () => {
@@ -96,10 +96,12 @@ export function receiveHeadlamp(material: THREE.MeshBasicNodeMaterial) {
       const depth = dot(ray, headDirection);
       If(depth.greaterThan(0).and(depth.lessThan(headlamp.distance)), () => {
         const dist = ray.length().max(0.001);
-        const cone = smoothstep(Math.cos(headlamp.angle), Math.cos(headlamp.angle * (1 - headlamp.penumbra)), depth.div(dist));
+        // 지면에서는 가로로 퍼지는 간접광을 더해 도상 가장자리에서 빛이 끊겨 보이지 않게 한다.
+        const coneDistance = groundSpill === undefined ? dist : ray.mul(vec3(0.55, 1, 1)).length().max(0.001);
+        const cone = smoothstep(Math.cos(headlamp.angle), Math.cos(headlamp.angle * (1 - headlamp.penumbra)), depth.div(coneDistance));
         const falloff = smoothstep(headlamp.distance, 3, dist);
         const facing = dot(normalWorld, ray.div(dist).negate()).max(0).sqrt();
-        light.assign(cone.mul(falloff).mul(facing).mul(trainNightLight).mul(0.34));
+        light.assign(cone.mul(falloff).mul(facing).mul(trainNightLight).mul(groundSpill ?? 0.34));
       });
     });
     return light;
