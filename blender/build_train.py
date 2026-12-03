@@ -171,7 +171,7 @@ TZ0, TZ1 = 2.65 + DZ, 5.9 + DZ
 box(ROOM, 'ink_tender', 'body', (2.5, 1.7, TZ1 - TZ0), (0, -0.05 + 0.85, (TZ0 + TZ1) / 2), 0.05, 3)
 box(ROOM, 'tender_band', 'brass', (2.52, 0.08, TZ1 - TZ0 + 0.02), (0, 0.55, (TZ0 + TZ1) / 2), 0.01)
 box(ROOM, 'tender_band2', 'brass', (2.52, 0.06, TZ1 - TZ0 + 0.02), (0, 1.62, (TZ0 + TZ1) / 2), 0.01)
-box(ROOM, 'coal', 'coal', (2.2, 0.23, TZ1 - TZ0 - 0.5), (0, 1.715, (TZ0 + TZ1) / 2 + 0.1), 0.10, 2)
+box(ROOM, 'coal', 'coal', (2.2, 0.12, TZ1 - TZ0 - 0.5), (0, 1.66, (TZ0 + TZ1) / 2 + 0.1), 0.038, 1)
 box(ROOM, 'tender_frame', 'iron', (2.3, 0.2, TZ1 - TZ0), (0, -0.15, (TZ0 + TZ1) / 2), 0.01)
 for z in (3.1 + DZ, 3.9 + DZ, 4.7 + DZ, 5.5 + DZ):
     wheelset(z, 0.34, f'tw{z}')
@@ -191,16 +191,55 @@ for k in range(3):
         path.append((radial if k % 2 else 0, -0.46 + (0 if k % 2 else radial), link_z + 0.063 * math.sin(a)))
     tube(ROOM, 'coupler_chain', 'iron', path, 0.011, up=(0, 1, 0) if k % 2 else (1, 0, 0), seg=5, closed=True)
 
-# 각진 석탄 조각은 기존 더미의 높이와 너비 안에서만 표면에 노출한다.
+# 틈 사이에도 부서진 석탄층이 이어지도록 더미 밑면을 불규칙하게 삼각분할한다.
 coal_rng = random.Random(7)
-for row in range(8):
-    for col in range(7):
-        x = (col - 3) * 0.267 + coal_rng.uniform(-0.06, 0.06)
-        z = (TZ0 + TZ1) / 2 + (row - 3.5) * 0.29 + coal_rng.uniform(-0.08, 0.08)
-        fr = frame((x, 1.81, z), (math.cos(col + row), 0, math.sin(col + row)),
-                   (-math.sin(col + row), 0, math.cos(col + row)))
-        box(fr, 'coal_lump', 'coal', (coal_rng.uniform(0.13, 0.28), coal_rng.uniform(0.10, 0.18), 0.25),
-            (0, 0, 0), 0.036, 1)
+coal_z = (TZ0 + TZ1) / 2 + 0.1
+
+
+def coal_dome(x, z):
+    return (1 - (x / 1.10)**2) * (1 - (z / 1.375)**2)
+
+
+bm = bmesh.new()
+coal_rows = []
+for j in range(12):
+    row = []
+    for i in range(10):
+        x, z = -1.08 + 2.16 * i / 9, -1.35 + 2.70 * j / 11
+        y = 1.708
+        if 0 < i < 9 and 0 < j < 11:
+            x += coal_rng.uniform(-0.065, 0.065)
+            z += coal_rng.uniform(-0.065, 0.065)
+            y += 0.19 * coal_dome(x, z) + coal_rng.uniform(-0.025, 0.035)
+        row.append(bm.verts.new((x, y, coal_z + z)))
+    coal_rows.append(row)
+for a, b in zip(coal_rows, coal_rows[1:]):
+    for i in range(9):
+        bm.faces.new((a[i], b[i], b[i + 1]))
+        bm.faces.new((a[i], b[i + 1], a[i + 1]))
+geo.new_obj('coal_surface', bm, 'coal', ROOM)
+
+# 큰 조각 사이에 작은 조각을 끼워 높이와 틈이 들쭉날쭉하도록 한다.
+coal_rng.seed(7)
+for count, low, high in ((48, 0.145, 0.24), (58, 0.064, 0.13)):
+    for _ in range(count):
+        x, z = coal_rng.uniform(-0.95, 0.95), coal_rng.uniform(-1.14, 1.14)
+        dome = coal_dome(x, z)
+        base = coal_rng.uniform(1.68, 1.72) + 0.10 * dome
+        peak = 1.84 + 0.22 * dome + coal_rng.uniform(-0.047, 0.035) + (low - 0.10) * 0.55
+        rx, rz, yaw = coal_rng.uniform(low, high), coal_rng.uniform(low, high), coal_rng.uniform(0, math.tau)
+        bm = bmesh.new()
+        for level, y in enumerate((base, peak)):
+            for k in range(5):
+                a = (k + 0.33 * level) * math.tau / 5
+                r = coal_rng.uniform(0.65, 1.03) * (1 - 0.3 * level)
+                u, v = rx * r * math.cos(a), rz * r * math.sin(a)
+                bm.verts.new((x + u * math.cos(yaw) - v * math.sin(yaw),
+                              y + coal_rng.uniform(-0.027, 0.023),
+                              coal_z + z + u * math.sin(yaw) + v * math.cos(yaw)))
+        bmesh.ops.convex_hull(bm, input=list(bm.verts))
+        bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context='VERTS')
+        geo.new_obj('coal_lump', bm, 'coal', ROOM)
 
 # ── 기관차 ──
 CZ0, CZ1, BZ1 = 6.2 + DZ, 8.1 + DZ, 12.3 + DZ
