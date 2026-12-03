@@ -778,13 +778,13 @@
   .train-chat { max-width: none; }
 }
 
-/* 넓은 화면: 오른쪽 버튼 줄·가운데 셔터와 겹치지 않으니 맨 아래로 */
-@media (min-width: 900px) {
+/* 넓은 화면: 오른쪽 버튼 줄·가운데 셔터와 겹치지 않으니 맨 아래로 (눕힌 휴대폰 844px부터. 대화 352px + 버튼 줄 약 450px) */
+@media (min-width: 840px) {
   .train-chat { --rest: max(16px, env(safe-area-inset-bottom)); }
 }
 
 /* 촬영 화면(밖에서 보기·테라스): 가운데 셔터 위로 한 뼘 띄운다. 넓은 화면은 셔터와 옆으로 떨어져 있어 그대로 */
-@media (max-width: 899px) {
+@media (max-width: 839px) {
   .train-hud:is([data-mode='exterior'], [data-mode='terrace']) .train-chat { --rest: calc(max(16px, env(safe-area-inset-bottom)) + 84px); }
 }
 
@@ -816,8 +816,9 @@
 .train-chat li b { margin-right: 2px; color: #ffd9a1; font-weight: 600; }
 .train-chat .train-chat-mine b { color: #bfe3ff; } /* 위 규칙(li b)보다 구체적이어야 먹는다 */
 
+/* 창 그림·멍 모드: 아래 버튼 줄이 없으니 맨 아래로 */
+.train-hud:is([data-mode='window'], [data-mode='ambient']) .train-chat { --rest: max(12px, env(safe-area-inset-bottom)); }
 /* 창 그림: 그림이 먼저다. 최근 몇 줄만 보이고 누름은 유리로 간다 */
-.train-hud[data-mode='window'] .train-chat { --rest: max(12px, env(safe-area-inset-bottom)); }
 .train-hud[data-mode='window'] .train-chat ol { max-height: 5.6em; overflow: hidden; pointer-events: none; }
 
 .train-chat-count { margin: 0 2px 6px; color: #ffe9c7; font-size: 0.78rem; text-align: right; text-shadow: 0 1px 8px #0a0f26cc; }
