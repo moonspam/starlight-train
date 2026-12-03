@@ -1,7 +1,8 @@
 // 창유리 (TSL): 김 서림(닦인 자국 포함), 풍경이 비치는 빗방울, 밖에서 보면 따뜻하게 빛나는 창. 출입문 간유리.
 import * as THREE from 'three/webgpu';
 import {
-  abs, clamp, faceDirection, float, floor, Fn, fract, hash, length, max, mix, modelViewMatrix, mrt, mx_noise_float, output, positionLocal,
+  abs, cameraPosition, clamp, faceDirection, float, floor, Fn, fract, hash, length, max, mix, modelViewMatrix, mrt, mx_noise_float,
+  normalWorldGeometry, output, positionLocal, positionWorld,
   screenUV, smoothstep, texture, time, uniform, uv, vec2, vec3, vec4, viewportTexture,
 } from 'three/tsl';
 import { U } from './env';
@@ -90,21 +91,35 @@ export function glassMaterial(wipe?: THREE.Texture) {
   const edge = smoothstep(0.0, 0.3, max(abs(q.x.sub(0.5)).mul(2).oneMinus().min(1), 0).min(q.y.mul(2.2)).min(q.y.oneMinus().mul(3)));
   const mottle = mx_noise_float(vec3(positionLocal.xy.mul(6), 0)).mul(0.15);
   // 따뜻한 낮에도 창 그림을 그릴 때는 닦인 자리가 풍경과 구분될 만큼 김을 남긴다.
-  const drawingDay = wipe ? U.day.mul(smoothstep(0.22, 1, fogMode)) : float(0);
-  const density = mix(U.breath, float(1.35), drawingDay);
-  let fog: F = mix(float(0.85), float(0.6), edge).add(mottle).mul(fogMode);
+  const drawing = wipe ? smoothstep(0.22, 1, fogMode) : float(0);
+  const density = mix(U.breath.mul(0.36), mix(U.breath, float(1.35), U.day), drawing);
+  let fog: F = mix(float(0.85), float(0.6), edge).add(mottle).mul(wipe ? fogMode : float(0.22));
   if (wipe) fog = fog.mul(mix(texture(wipe, q).r, float(1), fogRegrow));
   const inside = faceDirection.greaterThan(0);
   // 김: 램프 빛을 받은 흐린 흰빛
   const fogCol = mix(vec3(0.55, 0.6, 0.75), vec3(0.95, 0.85, 0.72), U.lamp.mul(0.6)).mul(U.sky.mul(mix(float(0.6), float(0.3), U.day)).add(U.lamp.mul(0.35)).add(0.08)); // 낮엔 하늘빛을 덜 받아 하얗게 날지 않게
-  let col: THREE.Node<'vec3'> = fogCol;
-  let alpha: F = clamp(fog.mul(density).mul(0.82), 0, 0.95);
-  // 밖에서 보면: 불 켜진 창처럼 따뜻한 빛이 가득 (05보다 밝게, 블룸이 잡도록)
-  const warm = rgb(0xffc27a).mul(U.lamp.mul(2.2).add(0.35));
-  col = inside.select(col, warm);
-  alpha = inside.select(alpha, clamp(fog.mul(U.breath).mul(0.4).add(0.62), 0, 0.88));
-  m.colorNode = col;
-  m.opacityNode = alpha;
+  const fogAlpha = clamp(fog.mul(density).mul(0.82), 0, 0.95);
+  const view = cameraPosition.sub(positionWorld).normalize();
+  const normal = normalWorldGeometry.normalize();
+  const facing = abs(normal.dot(view)).clamp(0, 1);
+  const reflected = view.negate().reflect(normal);
+  const fresnel = facing.oneMinus().pow(5).mul(0.96).add(0.04);
+  const sky = mix(U.horizon.mul(0.68), U.zenith, smoothstep(-0.18, 0.8, reflected.y));
+  // 객실 쪽에서 천장과 벽 쪽을 비추는 시야에는 따뜻한 램프 반사가 남는다.
+  const lamp = rgb(0xffcb90).mul(U.lamp).mul(smoothstep(-0.32, 0.55, reflected.y).mul(0.65).add(0.30));
+  const reflectedInside = mix(lamp, sky, U.day);
+  const insideReflection = fresnel.mul(mix(0.36, 0.27, U.day)).mul(fogAlpha.oneMinus());
+  const insideAlpha = fogAlpha.add(insideReflection);
+  const insideColor = fogCol.mul(fogAlpha).add(reflectedInside.mul(insideReflection)).div(max(insideAlpha, 0.001));
+
+  // 정면에서는 객실이 비치고, 옆으로 갈수록 하늘 반사가 따뜻한 투과광을 덮는다.
+  const outsideReflection = fresnel.mul(0.70);
+  const transmitted = mix(0.22, 0.48, U.lamp).mul(outsideReflection.oneMinus());
+  const warm = rgb(0xffc27a).mul(U.lamp.mul(1.85).add(0.28));
+  const outsideAlpha = transmitted.add(outsideReflection);
+  const outsideColor = warm.mul(transmitted).add(sky.mul(outsideReflection)).div(outsideAlpha);
+  m.colorNode = inside.select(insideColor, outsideColor);
+  m.opacityNode = inside.select(insideAlpha, outsideAlpha);
   m.mrtNode = mrt({ output, normal: vec4(0, 0, 0, 0) });
   return m;
 }
