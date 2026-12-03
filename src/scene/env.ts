@@ -24,6 +24,11 @@ const sunDeg = Number(q.get('sun'));
 const forcedSun = q.has('sun') && Number.isFinite(sunDeg) ? THREE.MathUtils.degToRad(THREE.MathUtils.clamp(sunDeg, -90, 90)) : null;
 const azDeg = Number(q.get('sunaz'));
 const forcedAz = q.has('sunaz') && Number.isFinite(azDeg) ? THREE.MathUtils.degToRad(azDeg) : null; // 개발용: 해 방위 (도)
+// 개발용: ?moon=<고도 도> &moonaz=<방위 도> &moonphase=<0 삭, 0.5 보름> (달이 뜬 하늘을 아무 때나 볼 때)
+const degParam = (key: string) => (q.has(key) && Number.isFinite(Number(q.get(key))) ? THREE.MathUtils.degToRad(Number(q.get(key))) : null);
+const forcedMoon = degParam('moon'), forcedMoonAz = degParam('moonaz');
+const phaseParam = Number(q.get('moonphase'));
+const forcedPhase = q.has('moonphase') && Number.isFinite(phaseParam) ? THREE.MathUtils.euclideanModulo(phaseParam, 1) : null;
 
 /** 렌더 카메라 (cabin이 만들고 station이 수면 반사 설정에 쓴다) */
 export const shared = { camera: null as THREE.Camera | null };
@@ -72,9 +77,9 @@ export function updateEnv(s: WorldState, dt: number) {
   const day = THREE.MathUtils.smoothstep(alt, -0.12, 0.2);
   const dusk = Math.max(0, 1 - Math.abs(alt - 0.02) / 0.16) * (1 - day * 0.5);
   dirFrom(alt, forcedAz ?? s.sun.azimuth, U.sunDir.value);
-  dirFrom(s.moon.altitude, s.moon.azimuth, U.moonDir.value);
-  U.moonPhase.value = s.moon.phase;
-  U.moonIllum.value = s.moon.illumination;
+  dirFrom(forcedMoon ?? s.moon.altitude, forcedMoonAz ?? s.moon.azimuth, U.moonDir.value);
+  U.moonPhase.value = forcedPhase ?? s.moon.phase;
+  U.moonIllum.value = forcedPhase === null ? s.moon.illumination : (1 - Math.cos(forcedPhase * Math.PI * 2)) / 2;
 
   // 날씨마다 하늘·빛·비·안개의 세기를 따로 서서히 바꾼다
   const k = THREE.MathUtils.clamp(s.intensity, 0, 1);
