@@ -197,6 +197,8 @@ SIDE = {  # 로컬 u: 왼쪽 = -z, 오른쪽 = z
     'left': dict(small=[(1.75, 2.5), (-2.5, -1.75)], fr=frame((-W, 0, 0), (0, 0, -1), (1, 0, 0))),
     'right': dict(small=[(-2.5, -1.75), (1.75, 2.5)], fr=frame((W, 0, 0), (0, 0, 1), (-1, 0, 0))),
 }
+TABLE_Y, TABLE_THICKNESS = 0.69, 0.035
+TABLE_TOP = TABLE_Y + TABLE_THICKNESS / 2
 for side, cfg in SIDE.items():
     fr = cfg['fr']
     smalls = [(a, SMALL_V[0], b, SMALL_V[1], 0.06) for a, b in cfg['small']]
@@ -221,7 +223,7 @@ for side, cfg in SIDE.items():
         sconce(fr, f'{side}_lamp{i}', u)
     rack(fr, f'{side}_rack', -1.1, 1.1)
     # 탁자 (창 아래, 벽에 붙은 상판 + 기둥 하나)
-    box(fr, f'ink_{side}_table', 'trim', (0.72, 0.035, 0.55), (0, 0.69, 0.3), 0.014, 3)
+    box(fr, f'ink_{side}_table', 'trim', (0.72, TABLE_THICKNESS, 0.55), (0, TABLE_Y, 0.3), 0.014, 3)
     lathe(fr, f'ink_{side}_tleg', 'brass', [(0.0, 0.0), (0.12, 0.0), (0.12, 0.015), (0.03, 0.04), (0.02, 0.3), (0.028, 0.65),
                                            (0.05, 0.675), (0.0, 0.675)], (0, 0, 0.42), 18, True)
     box(fr, f'{side}_tbrk', 'brass', (0.5, 0.03, 0.06), (0, 0.66, 0.03), 0.005)
@@ -239,13 +241,16 @@ for side, cfg in SIDE.items():
 
 # 부스 A 탁자 위: 책·찻잔. 부스 B 탁자: 책. 짐칸 위 가방.
 fl, frr = SIDE['left']['fr'], SIDE['right']['fr']
-box(fl, 'ink_book', 'book', (0.22, 0.03, 0.16), (-0.12, 0.722, 0.32), 0.006)
-lathe(fl, 'ink_cup', 'paper', [(0.0, 0.0), (0.028, 0.0), (0.04, 0.05), (0.036, 0.05), (0.024, 0.006), (0.0, 0.006)],
-      (0.16, 0.708, 0.36), 20, True)
+box(fl, 'ink_book', 'book', (0.22, 0.03, 0.16), (-0.12, TABLE_TOP + 0.015, 0.32), 0.006)
+SAUCER_CENTER, SAUCER_RIM, SAUCER_RADIUS = 0.006, 0.008, 0.065
+CUP_FOOT = 0.028
+CUP_Y = TABLE_TOP + SAUCER_CENTER + (SAUCER_RIM - SAUCER_CENTER) * CUP_FOOT / SAUCER_RADIUS
+lathe(fl, 'ink_cup', 'paper', [(0.0, 0.0), (CUP_FOOT, 0.0), (0.04, 0.05), (0.036, 0.05), (0.024, 0.006), (0.0, 0.006)],
+      (0.16, CUP_Y, 0.36), 20, True)
 # 찻잔 속 커피: 안쪽 벽(반지름 0.024→0.036)이 높이 0.04에서 약 0.033
-lathe(fl, 'ink_coffee', 'coffee', [(0.0, 0.0), (0.0335, 0.0), (0.0335, 0.004), (0.0, 0.004)], (0.16, 0.744, 0.36), 20, True)
-lathe(fl, 'ink_saucer', 'paper', [(0.0, 0.0), (0.045, 0.0), (0.065, 0.008), (0.0, 0.006)], (0.16, 0.7, 0.36), 20, True)
-box(frr, 'ink_bookB', 'book', (0.2, 0.04, 0.15), (0.1, 0.727, 0.3), 0.006)
+lathe(fl, 'ink_coffee', 'coffee', [(0.0, 0.0), (0.0335, 0.0), (0.0335, 0.004), (0.0, 0.004)], (0.16, CUP_Y + 0.036, 0.36), 20, True)
+lathe(fl, 'ink_saucer', 'paper', [(0.0, 0.0), (0.045, 0.0), (SAUCER_RADIUS, SAUCER_RIM), (0.0, SAUCER_CENTER)], (0.16, TABLE_TOP, 0.36), 20, True)
+box(frr, 'ink_bookB', 'book', (0.2, 0.04, 0.15), (0.1, TABLE_TOP + 0.02, 0.3), 0.006)
 box(fl, 'ink_suitcase', 'suitcase', (0.55, 0.22, 0.3), (-0.45, 2.13, 0.2), 0.03, 3)
 box(fl, 'suitcase_band', 'brass', (0.03, 0.225, 0.305), (-0.6, 2.13, 0.2), 0.006)
 box(fl, 'suitcase_band2', 'brass', (0.03, 0.225, 0.305), (-0.3, 2.13, 0.2), 0.006)
