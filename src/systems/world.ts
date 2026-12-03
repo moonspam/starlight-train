@@ -59,6 +59,7 @@ export function parseOverrides(params: URLSearchParams) {
   const progress = number('progress');
   const transition = number('transition');
   const time = params.get('time') ?? '';
+  const arrive = number('arrive');
   return {
     weather,
     intensity: intensity === undefined ? undefined : clamp(intensity),
@@ -68,7 +69,15 @@ export function parseOverrides(params: URLSearchParams) {
     station: STATIONS.find((station) => station === params.get('station')),
     progress: progress === undefined ? undefined : clamp(progress),
     transition: transition === undefined ? undefined : clamp(transition),
+    /** 탑승하고 이만큼(초) 뒤에 역 한가운데에 서도록 운행 시계를 당긴다 (정차·출발 소리를 바로 들어 볼 때) */
+    arrive: params.has('arrive') ? Math.max(0, arrive ?? 25) : undefined,
   };
+}
+
+/** 운행표의 한 구간(ms)과 그 가운데의 정차 시각. routeAt과 같아야 한다 */
+const SEGMENT = 420_000;
+export function arrivalShift(nowMs: number, seconds: number) {
+  return (((SEGMENT / 2 - seconds * 1000 - nowMs) % SEGMENT) + SEGMENT) % SEGMENT;
 }
 
 export function overrideTime(now: Date, time?: string): Date {
@@ -84,7 +93,7 @@ export function toRadians({ azimuth, altitude }: Horizontal): Horizontal {
 }
 
 export function routeAt(now: Date, overrides: { station?: StationId; progress?: number; transition?: number }) {
-  const segment = 420_000;
+  const segment = SEGMENT;
   const cycle = segment * STATIONS.length;
   const elapsed = (now.getTime() % cycle + cycle) % cycle;
   const index = overrides.station ? STATIONS.indexOf(overrides.station) : Math.floor(elapsed / segment);
@@ -135,6 +144,7 @@ export function createWorld(): World {
   let coordinates = SEOUL;
   let conditions: WeatherReading = DEFAULT;
   let started: Promise<void> | undefined;
+  let shift = 0; // ?arrive: 운행 시계를 당긴 만큼(ms)
 
   let read = -Infinity; // 날씨를 마지막으로 받은 때
   async function refresh() {
@@ -162,6 +172,7 @@ export function createWorld(): World {
 
   return {
     start() {
+      if (!started && overrides.arrive !== undefined) shift = arrivalShift(Date.now(), overrides.arrive);
       return started ??= (async () => {
         coordinates = await locate((position) => {
           coordinates = position;
@@ -181,7 +192,7 @@ export function createWorld(): World {
       return {
         now: date,
         [weatherLocation]: conditions.locationLabel,
-        ...routeAt(now, overrides),
+        ...routeAt(new Date(now.getTime() + shift), overrides),
         sun: toRadians(getPosition(date, latitude, longitude)),
         moon: { ...toRadians(getMoonPosition(date, latitude, longitude)), phase, illumination: fraction },
         weather: overrides.weather ?? conditions.weather,

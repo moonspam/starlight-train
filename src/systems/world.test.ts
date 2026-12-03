@@ -1,6 +1,6 @@
 import { getMoonIllumination, getMoonPosition, getPosition } from 'suncalc';
 import { describe, expect, it, vi } from 'vitest';
-import { createWorld, getLocationLabel, overrideTime, parseOverrides, qualityFor, readConditions, routeAt, toRadians, weatherFromCode } from './world';
+import { arrivalShift, createWorld, getLocationLabel, overrideTime, parseOverrides, qualityFor, readConditions, routeAt, toRadians, weatherFromCode } from './world';
 
 describe('current weather', () => {
   it.each([
@@ -223,4 +223,14 @@ it.each([
   expect(qualityFor(backend, { cores: 3 })).toBe(constrainedTier);
   expect(qualityFor(backend, { memory: 2 })).toBe(constrainedTier);
   expect(qualityFor(backend, { shortEdge: 320 })).toBe(constrainedTier);
+});
+
+it('?arrive pulls the route clock so the train stops that many seconds later', () => {
+  const now = Date.UTC(2026, 11, 3, 13, 7, 41);
+  const shift = arrivalShift(now, 25);
+  expect(routeAt(new Date(now + shift + 25_000), {}).progress).toBe(0.5);
+  expect(routeAt(new Date(now + shift), {}).progress).toBeLessThan(0.5);
+  expect(parseOverrides(new URLSearchParams('arrive')).arrive).toBe(25);
+  expect(parseOverrides(new URLSearchParams('arrive=40')).arrive).toBe(40);
+  expect(parseOverrides(new URLSearchParams('')).arrive).toBeUndefined();
 });

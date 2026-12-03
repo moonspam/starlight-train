@@ -116,6 +116,7 @@ export interface World {
    * 매 프레임 호출. 개발용 URL 덮어쓰기를 반영한다:
    * ?weather=<Weather> &intensity=0..1 &time=HH:MM &temp=<°C> &wind=<m/s>
    * &station=<StationId> &progress=0..1 &transition=0..1 (구름 강도. station을 줘도 켜진다)
+   * &arrive[=초] (탑승하고 그만큼 뒤에 역에 선다. 값이 없으면 25초)
    */
   snapshot(now: Date): WorldState;
 }
