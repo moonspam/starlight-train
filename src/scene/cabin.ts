@@ -494,11 +494,18 @@ export function createCabin(): Cabin {
     };
     for (const m of Object.values(mats)) if (m instanceof THREE.MeshBasicNodeMaterial) pbrMats.add(m);
     (mats.lamp as THREE.MeshBasicNodeMaterial).colorNode = rgb(0xffc77a).mul(U.lamp.mul(5.8).add(0.2)); // 낮엔 꺼진 듯
+    const rearGlass = glassMaterial();
+    rearGlass.side = THREE.FrontSide; // 문 유리는 얇은 상자: 먼 쪽 면을 뒤에서 보면 '밖에서 본 불 켜진 창'으로 칠해져 밤에 환하게 빛났다
     for (const o of meshesOf(gltf.scene)) {
       ensureTangents(o.geometry);
       const old = o.material as THREE.Material;
       o.material = mats[old.name] ?? mats.wall;
       old.dispose();
+      if (o.name === 'rear_door_glass') { // 뒷문은 맑은 유리: 테라스 너머 멀어지는 선로가 보인다 (앞문은 바로 탄수차라 간유리 그대로)
+        o.material = rearGlass;
+        o.renderOrder = 5;
+        o.layers.set(SPRITE_LAYER);
+      }
     }
     // 내 자리(seat-0)와 처음 시선, 뒷문 경첩
     const seat = gltf.scene.getObjectByName('seat-0');
