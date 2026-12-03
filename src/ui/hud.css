@@ -8,6 +8,10 @@
   pointer-events: none;
   color: #ffe9c7;
   font-family: "Pretendard Variable", Pretendard, system-ui, sans-serif; /* src/font.ts의 FONT와 같게 */
+  /* 한국어는 어절 단위로 줄을 바꾼다. 띄어쓰기 없는 긴 주소·문자열만 어디서든 끊는다 */
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
 }
 
 .train-hud [hidden] { display: none; }
@@ -253,7 +257,6 @@
   padding: 6px 10px;
   border-radius: 10px;
   background: #100d1bd9; /* 밀밭이나 눈밭 위에서도 읽히게 */
-  word-break: keep-all;
   text-wrap: balance;
 }
 
@@ -291,7 +294,6 @@
   font-size: 0.78rem;
   line-height: 1.5;
   text-align: center;
-  word-break: keep-all;
   text-wrap: balance;
 }
 
@@ -950,7 +952,7 @@
 .train-guide h2:focus-visible { outline: none; } /* 열 때 초점만 받는 제목 */
 .train-guide h3 { margin: 18px 0 8px; color: #5b3a1a; font-size: 1.02rem; }
 .train-guide h3::before { content: '✦ '; color: #b0812f; }
-.train-guide p, .train-guide li { font-size: 0.88rem; line-height: 1.62; word-break: keep-all; }
+.train-guide p, .train-guide li { font-size: 0.88rem; line-height: 1.62; }
 .train-guide p { margin: 6px 0; }
 .train-guide ol, .train-guide ul { margin: 6px 0; padding-left: 1.3em; }
 .train-guide li { margin: 3px 0; }
