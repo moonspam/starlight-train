@@ -115,13 +115,8 @@ function skyColor(d: N, low = false, tex: SkyTextures = {}, suv?: THREE.Node<'ve
     // design 밤하늘(은하수) + 반짝이는 별 한 겹만 절차적으로
     // design 은하수는 높이(40~70°) 있어 창·테라스(0~30°)에서 안 보인다 → 제곱근으로 아래로 끌어내린다 (줄기가 15~25°)
     const sv = clamp(suv.y.sub(0.5).mul(2), 0, 1).sqrt();
-    // 그림의 왼쪽 끝과 오른쪽 끝이 서로 이어지지 않아, 한 바퀴가 만나는 곳에 세로선이 섰다 (양쪽 별과 밝기가 다름).
-    // 이음매 양옆 6%에서 좌우를 뒤집은 그림과 반씩 섞는다 → 어느 쪽에서 다가가도 같은 색으로 만난다.
-    // 뒤집은 좌표는 -su로 쓴다 (fract로 접으면 그 자리에서 밉맵이 튀어 다시 선이 생긴다)
-    const edge = fract(su);
-    const joined = smoothstep(0, 0.06, edge).mul(smoothstep(0, 0.06, edge.oneMinus()));
-    const here = texture(tex.night, vec2(su, sv)).rgb, across = texture(tex.night, vec2(su.negate(), sv)).rgb;
-    const nightTex = mix(here.add(across).mul(0.5), here, joined).mul(1.15);
+    // The painted panorama is seamless; keep U continuous for correct mip selection.
+    const nightTex = texture(tex.night, vec2(su, sv)).rgb.mul(1.15);
     col = mix(col, nightTex, night.mul(clear).mul(smoothstep(-0.01, 0.03, d.y)));
     col = col.add(vec3(0.85, 0.9, 1.0).mul(stars(d, 90, float(0.03), 0.16).mul(1.6)).mul(night).mul(clear).mul(smoothstep(0.0, 0.12, up)));
   } else {
