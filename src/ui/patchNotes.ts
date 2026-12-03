@@ -35,6 +35,6 @@ const releases = [
 export const patchNotes = releases.map(({ version, date, changes }) => `
   <section>
     <h3>${version} · ${date}</h3>
-    <ul>${changes.map(([title, text]) => `<li><b>${title}:</b> ${text}</li>`).join('')}</ul>
+    <ul class="train-patch-list">${changes.map(([title, text]) => `<li><b>${title}</b>${text}</li>`).join('')}</ul>
   </section>
 `).join('');

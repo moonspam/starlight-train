@@ -958,6 +958,9 @@
 .train-guide h3 { margin: 18px 0 8px; color: #5b3a1a; font-size: 1.02rem; }
 .train-guide h3::before { content: '✦ '; color: #b0812f; }
 .train-guide p, .train-guide li { font-size: 0.88rem; line-height: 1.62; }
+/* 패치 노트: 항목 이름을 한 줄로 두고 설명은 그 아래로 (이름 옆에서 설명이 어색하게 끊기지 않게) */
+.train-patch-list li + li { margin-top: 0.5em; }
+.train-patch-list b { display: block; }
 .train-guide p { margin: 6px 0; }
 .train-guide ol, .train-guide ul { margin: 6px 0; padding-left: 1.3em; }
 .train-guide li { margin: 3px 0; }
