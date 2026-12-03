@@ -1,11 +1,11 @@
 // 객실: 내부(glb + AO), 열차 외관·기관차, 창유리(김·빗방울), 창 그림 → 별자리, 밖에서 보기·테라스 카메라 연출.
 // 큰 창(-z)이 열차 맨 뒤, 진행 방향 +z. 좌석 시점 카메라 = 승객의 눈 (승객은 그리지 않는다).
 import * as THREE from 'three/webgpu';
-import { abs, clamp, float, mix, normalWorld, positionWorld, smoothstep, texture, uniform, uv, vec2 } from 'three/tsl';
+import { abs, float, mix, normalWorld, positionWorld, smoothstep, texture, uniform, uv } from 'three/tsl';
 import type { Cabin, CameraMode, Quality, Stroke, WorldState } from '../types';
 import { U } from '../shaders/env';
 import { fogMode, fogRegrow, frostedDoor, glassMaterial, raindropMaterial } from '../shaders/glass';
-import { glow, inkPx, rgb, toon } from '../shaders/toon';
+import { glow, inkPx, rgb, setToonLow, toon } from '../shaders/toon';
 import { splitAcrossDoor } from './doorway';
 import { cameraEffects, env, LOOP, quality as Q, setQuality as setEnvQuality, shared, updateEnv } from './env';
 import { disposeTree, gltfLoader, lampsOf, loadTexture, releaseDraco, texUrl, useDraco } from './loader';
@@ -125,6 +125,18 @@ export function createCabin(): Cabin {
   const lanterns: THREE.Object3D[] = [];
   let lookYaw = 0, lookPitch = 0; // 테라스 둘러보기
   const owned = new Set<THREE.Texture>(); // 이 객실이 불러온 텍스처 (dispose 때 해제)
+  const texCache = new Map<string, Promise<THREE.Texture>>();
+  const pbrTex = (key: string, srgb: boolean) => {
+    let p = texCache.get(key);
+    if (!p) texCache.set(key, p = loadTexture(texUrl(`pbr-${key}`)!, srgb, owned));
+    return p;
+  };
+  const loadPbr = (prefix: string) => Promise.all([
+    pbrTex(`${prefix}-basecolor`, true),
+    pbrTex(`${prefix}-normal`, false),
+    pbrTex(`${prefix}-roughness`, false),
+  ]);
+  const pbrMats = new Set<THREE.MeshBasicNodeMaterial>();
   const spriteMRT = new Map<THREE.NodeMaterial, THREE.NodeMaterial["mrtNode"]>();
   const sunlight = new THREE.Group();
   let plume: Stardust | undefined;
@@ -133,6 +145,20 @@ export function createCabin(): Cabin {
   let snowStation: WorldState['station'] | undefined;
   const raindrops: THREE.Mesh[] = []; // 창마다 빗방울 한 겹
   let appliedQuality: Quality | undefined;
+
+  /** 탄젠트 공간 법선 맵을 위해 정점 탄젠트를 계산하고 퇴화 정점 0벡터를 방지한다. */
+  function ensureTangents(geometry: THREE.BufferGeometry) {
+    if (geometry.getAttribute('tangent') || !geometry.index || !geometry.getAttribute('position') || !geometry.getAttribute('normal') || !geometry.getAttribute('uv')) return;
+    geometry.computeTangents();
+    const tan = geometry.getAttribute('tangent');
+    if (!tan) return;
+    const arr = tan.array as Float32Array;
+    for (let i = 0; i < arr.length; i += 4) {
+      if (arr[i] * arr[i] + arr[i + 1] * arr[i + 1] + arr[i + 2] * arr[i + 2] < 1e-6) {
+        arr[i] = 1; arr[i + 1] = 0; arr[i + 2] = 0; arr[i + 3] = 1;
+      }
+    }
+  }
 
   function setQuality(quality: Quality) {
     setEnvQuality(quality);
@@ -144,6 +170,7 @@ export function createCabin(): Cabin {
       plume.setQuality(next);
     }
     if (rain) rain.count = low ? 300 : 700;
+    for (const material of pbrMats) setToonLow(material, low);
     // 단일 출력 패스에선 투명 재질도 기본 출력만 써야 한다.
     for (const [material, node] of spriteMRT) {
       const mrt = low ? null : node;
@@ -401,34 +428,73 @@ export function createCabin(): Cabin {
   }
 
   async function buildInterior() {
-    const [cat, people, gltf, ao, panel, trim, leather, carpet, ceiling] = await Promise.all([
+    const [
+      cat, people, gltf, ao,
+      [panel, panelN, panelR],
+      [trim, trimN, trimR],
+      [floor, floorN, floorR],
+      [leather, leatherN, leatherR],
+      [carpet, carpetN, carpetR],
+      [ceiling, ceilingR],
+      [brass, brassN, brassR],
+    ] = await Promise.all([
       gltfLoader.loadAsync(conductorUrl), gltfLoader.loadAsync(ridersUrl),
-      gltfLoader.loadAsync(cabinUrl), loadTexture(aoUrl, false, owned), loadTexture(texUrl('wood-panel')!, true, owned),
-      loadTexture(texUrl('wood-trim')!, true, owned), loadTexture(texUrl('leather')!, true, owned),
-      loadTexture(texUrl('cabin-carpet')!, true, owned), loadTexture(texUrl('cabin-ceiling')!, true, owned),
+      gltfLoader.loadAsync(cabinUrl), loadTexture(aoUrl, false, owned),
+      loadPbr('wood-panel'), loadPbr('wood-trim'), loadPbr('wood-floor'),
+      loadPbr('leather'), loadPbr('cabin-carpet'),
+      Promise.all([pbrTex('cabin-ceiling-basecolor', true), pbrTex('cabin-ceiling-roughness', false)]),
+      loadPbr('brass'),
     ]);
     ao.wrapS = ao.wrapT = THREE.ClampToEdgeWrapping;
     ao.flipY = false; // glTF UV는 위가 0
     const lamps = lampsOf(gltf.scene);
     const aoN = texture(ao, uv(1)).r;
     const tex = (t: THREE.Texture, meters: number) => texture(t, uv().div(meters)).rgb;
+    const texR = (t: THREE.Texture, meters: number) => texture(t, uv().div(meters)).r;
     const base = { lamps, ao: aoN, interior: true, continuous: true };
     const mats: Record<string, THREE.Material> = {
-      wall: toon({ ...base, albedo: tex(panel, 1.2).mul(rgb(0x9a6058)) }),         // 붉은 마호가니 판
-      trim: toon({ ...base, albedo: tex(trim, 0.7).mul(0.6), gloss: 0.12 }),        // 짙은 결 몰딩
-      leather: toon({ ...base, albedo: mix(rgb(0x241a14), tex(leather, 0.6).mul(0.55), 0.5), gloss: 0.4, shininess: 20, rim: 0.08 }),
-      brass: toon({ ...base, albedo: rgb(0xc9a04e), gloss: 1.1, shininess: 28, glossColor: rgb(0xfff2cc), rim: 0.15 }),
-      ceiling: toon({ ...base, albedo: mix(rgb(0xd8c49a), tex(ceiling, 0.85), 0.65) }),
-      floor: toon({ ...base, albedo: tex(trim, 0.9).mul(0.34) }),
-      carpet: toon({ ...base, albedo: mix(rgb(0x5a1e1c), tex(carpet, 0.35), 0.75) }),
+      wall: toon({
+        ...base, albedo: tex(panel, 1.2).mul(rgb(0x944830)),
+        normal: tex(panelN, 1.2), normalScale: 0.85, roughness: texR(panelR, 1.2), gloss: 0.16, shininess: 24,
+      }),
+      trim: toon({
+        ...base, albedo: tex(trim, 0.7).mul(rgb(0xf2d498)),
+        normal: tex(trimN, 0.7), normalScale: 0.8, roughness: texR(trimR, 0.7), gloss: 0.18, shininess: 26,
+      }),
+      leather: toon({
+        ...base, albedo: mix(rgb(0x241a14), tex(leather, 0.6).mul(0.55), 0.55),
+        normal: tex(leatherN, 0.6), normalScale: 0.9, roughness: texR(leatherR, 0.6), gloss: 0.42, shininess: 22, rim: 0.08,
+      }),
+      brass: toon({
+        ...base, albedo: mix(rgb(0xc9a04e), tex(brass, 0.3), 0.25),
+        normal: tex(brassN, 0.3), normalScale: 0.65, roughness: texR(brassR, 0.3),
+        gloss: 1.1, shininess: 28, glossColor: rgb(0xfff2cc), rim: 0.15,
+      }),
+      ceiling: toon({
+        ...base, albedo: mix(rgb(0xd8c49a), tex(ceiling, 0.85), 0.65),
+        roughness: texR(ceilingR, 0.85), gloss: 0.05, shininess: 14,
+      }),
+      floor: toon({
+        ...base, albedo: tex(floor, 1.0).mul(rgb(0xbc8258)),
+        normal: tex(floorN, 1.0), normalScale: 0.9, roughness: texR(floorR, 1.0), gloss: 0.16, shininess: 22,
+      }),
+      carpet: toon({
+        ...base, albedo: mix(rgb(0x5a1e1c), tex(carpet, 0.35), 0.75),
+        normal: tex(carpetN, 0.35), normalScale: 0.75, roughness: texR(carpetR, 0.35), gloss: 0.04, shininess: 10,
+      }),
       paper: toon({ ...base, albedo: rgb(0xeee4cc) }),
       book: toon({ ...base, albedo: rgb(0x5a4a28) }),
-      suitcase: toon({ ...base, albedo: tex(leather, 0.4).mul(rgb(0xe0a070)), gloss: 0.3, rim: 0.08 }),
+      suitcase: toon({
+        ...base, albedo: tex(leather, 0.4).mul(rgb(0xc88e60)),
+        normal: tex(leatherN, 0.4), normalScale: 0.75, roughness: texR(leatherR, 0.4), gloss: 0.3, shininess: 20, rim: 0.08,
+      }),
       lamp: glow(0xffc77a, 6),
       doorGlass: frostedDoor(),
     };
+    for (const m of Object.values(mats)) if (m instanceof THREE.MeshBasicNodeMaterial) pbrMats.add(m);
     (mats.lamp as THREE.MeshBasicNodeMaterial).colorNode = rgb(0xffc77a).mul(U.lamp.mul(5.8).add(0.2)); // 낮엔 꺼진 듯
     for (const o of meshesOf(gltf.scene)) {
+      ensureTangents(o.geometry);
       const old = o.material as THREE.Material;
       o.material = mats[old.name] ?? mats.wall;
       old.dispose();
@@ -445,7 +511,9 @@ export function createCabin(): Cabin {
     // 뒷문 문설주: 안쪽 벽과 바깥 차체 사이(두께 15cm)에 옆면이 없어서, 테라스에서 돌아보면 그 틈으로 객실이 비치고
     // 문틀 몰딩만 통로에 막대처럼 떠 보였다 → 구멍의 양옆과 위를 판으로 막는다 (문 구멍 ±0.42 × 2.02, build_cabin.py의 DOOR)
     for (const [x, y, turnY, turnX, w, h] of [[-0.425, 1.01, 1, 0, 0.15, 2.04], [0.425, 1.01, -1, 0, 0.15, 2.04], [0, 2.025, 0, 1, 0.85, 0.15]]) {
-      const jamb = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mats.trim);
+      const jambGeo = new THREE.PlaneGeometry(w, h);
+      ensureTangents(jambGeo);
+      const jamb = new THREE.Mesh(jambGeo, mats.trim);
       jamb.position.set(x, y, -3.045);
       jamb.rotation.set(turnX * Math.PI / 2, turnY * Math.PI / 2, 0); // 구멍 안쪽을 보게
       root.add(jamb);
@@ -470,40 +538,69 @@ export function createCabin(): Cabin {
   }
 
   async function buildExterior() {
-    const [gltf, grain, deck] = await Promise.all([
+    const [
+      gltf,
+      [body, bodyN, bodyR],
+      [brass, brassN, brassR],
+      [iron, ironN, ironR],
+      [roof, roofN, roofR],
+      [floor, floorN, floorR],
+    ] = await Promise.all([
       gltfLoader.loadAsync(trainUrl),
-      loadTexture(texUrl('train-body-grain')!, false, owned),
-      loadTexture(texUrl('train-deck')!, true, owned),
+      loadPbr('train-body'), loadPbr('brass'), loadPbr('iron'), loadPbr('roof'), loadPbr('wood-floor'),
     ]);
     const P = positionWorld, Nw = normalWorld;
-    // 초록 판재: 옆면은 z, 끝면은 x 방향으로 세로 홈
-    const along = abs(Nw.x).greaterThan(0.5).select(P.z, P.x);
-    const groove = smoothstep(0.012, 0.0, abs(along.div(0.11).fract().sub(0.5)).sub(0.47).max(0));
-    const paint = mix(rgb(0x183d32), rgb(0x326751), smoothstep(-0.3, 1.8, P.y));
+    const tex = (t: THREE.Texture, meters: number) => texture(t, uv().div(meters)).rgb;
+    const texR = (t: THREE.Texture, meters: number) => texture(t, uv().div(meters)).r;
+    // 초록 판재: 0.55m 반복 안에 0.11m 간격 세로 홈 5개가 들어 있으며, 기존 상하 톤 변화·처마 그늘을 유지한다
     const underEave = smoothstep(2.1, 2.55, P.y).mul(smoothstep(3.3, 2.9, abs(P.z)));
-    const grainTone = clamp(texture(grain, vec2(along, P.y).div(0.55)).r.sub(0.5).mul(3).add(1), 0.9, 1.1);
-    const plank = paint.mul(float(1).sub(groove.mul(0.23)).sub(underEave.mul(0.27))).mul(grainTone);
+    const bodyShade = mix(float(0.72), float(1.18), smoothstep(-0.3, 1.8, P.y)).mul(float(1).sub(underEave.mul(0.27)));
+    const plank = tex(body, 0.55).mul(bodyShade);
+    const roofBase = mix(rgb(0x222937), rgb(0x515b6b), smoothstep(0.2, 1, Nw.y));
     const o = { lamps: lampsOf(gltf.scene), outdoor: true, continuous: true }; // 테라스 등불이 데크·뒷벽을 비춘다
     const winGlow = glow(0xffc070, 3);
     winGlow.colorNode = rgb(0xffc070).mul(U.lamp.mul(2.6).add(0.4));
     const head = glow(0xfff0c8, 6);
     const mats: Record<string, THREE.Material> = {
-      body: toon({ ...o, albedo: plank, gloss: 0.15 }),
-      brass: toon({ ...o, albedo: rgb(0xc9a04e), gloss: 1.0, shininess: 26, glossColor: rgb(0xfff2cc), rim: 0.2 }),
-      roof: toon({ ...o, albedo: mix(rgb(0x222937), rgb(0x515b6b), smoothstep(0.2, 1, Nw.y)) }),
-      iron: toon({ ...o, albedo: rgb(0x1c1c22), gloss: 0.4, shininess: 30, glossColor: rgb(0x8fa0c0) }),
+      body: toon({
+        ...o, albedo: plank,
+        normal: tex(bodyN, 0.55), normalScale: 0.85, roughness: texR(bodyR, 0.55), gloss: 0.22, shininess: 28,
+      }),
+      brass: toon({
+        ...o, albedo: mix(rgb(0xc9a04e), tex(brass, 0.3), 0.25),
+        normal: tex(brassN, 0.3), normalScale: 0.65, roughness: texR(brassR, 0.3),
+        gloss: 1.0, shininess: 26, glossColor: rgb(0xfff2cc), rim: 0.2,
+      }),
+      roof: toon({
+        ...o, albedo: mix(roofBase, tex(roof, 1.0).mul(1.36), 0.25),
+        normal: tex(roofN, 1.0), normalScale: 0.65, roughness: texR(roofR, 1.0),
+        gloss: 0.08, shininess: 18, glossColor: rgb(0xc8d4e8),
+      }),
+      iron: toon({
+        ...o, albedo: mix(rgb(0x1c1c22), tex(iron, 0.5).mul(0.33), 0.25),
+        normal: tex(ironN, 0.5), normalScale: 0.75, roughness: texR(ironR, 0.5),
+        gloss: 0.42, shininess: 30, glossColor: rgb(0x8fa0c0),
+      }),
       wheel: toon({ ...o, albedo: rgb(0x2a1e1a), gloss: 0.3 }),
       coal: toon({ ...o, albedo: rgb(0x111114) }),
       window: winGlow,
       headlamp: head,
-      deck: toon({ ...o, albedo: mix(rgb(0x6b4630), texture(deck, uv().div(0.65)).rgb, 0.65) }),
-      railing: toon({ ...o, albedo: rgb(0xa18243), gloss: 0.12, shininess: 10 }),
+      deck: toon({
+        ...o, albedo: mix(rgb(0x6b4630), tex(floor, 1.0).mul(2.2), 0.65),
+        normal: tex(floorN, 1.0), normalScale: 0.85, roughness: texR(floorR, 1.0), gloss: 0.14, shininess: 20,
+      }),
+      railing: toon({
+        ...o, albedo: mix(rgb(0xa18243), tex(brass, 0.3).mul(0.8), 0.2),
+        normal: tex(brassN, 0.3), normalScale: 0.5, roughness: texR(brassR, 0.3), gloss: 0.28, shininess: 18,
+      }),
       lantern: (() => { const g = glow(0xffc77a, 5); g.colorNode = rgb(0xffc77a).mul(U.lamp.mul(4.5).add(1.2)); return g; })(),
     };
+    for (const m of Object.values(mats)) if (m instanceof THREE.MeshBasicNodeMaterial) pbrMats.add(m);
     const chimney = new THREE.Vector3(0, 3, 12.6);
     gltf.scene.updateMatrixWorld(true);
     gltf.scene.getObjectByName('P_chimney')?.getWorldPosition(chimney);
     for (const ob of meshesOf(gltf.scene)) {
+      ensureTangents(ob.geometry);
       const old = ob.material as THREE.Material;
       ob.material = mats[old.name] ?? mats.body;
       old.dispose();
