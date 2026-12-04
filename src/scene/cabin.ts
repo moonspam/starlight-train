@@ -510,19 +510,19 @@ export function createCabin(): Cabin {
     (mats.lamp as THREE.MeshBasicNodeMaterial).colorNode = rgb(0xffc77a).mul(U.lamp.mul(5.8).add(0.2)); // 낮엔 꺼진 듯
     const steam = new THREE.SpriteNodeMaterial({ transparent: true, depthWrite: false });
     const x = uv().x.sub(0.5), rise = uv().y;
-    const wisp = (offset: number, phase: number) => {
-      const flow = rise.mul(8 + phase).sub(steamTime.mul(1 + phase * 0.13)).add(phase);
-      const drift = sin(flow).add(sin(flow.mul(1.7)).mul(0.21)).mul(rise.mul(0.19).add(0.025));
-      const distance = abs(x.sub(offset).sub(drift));
-      const width = rise.mul(0.065).add(0.045);
-      const softness = smoothstep(0, width, distance).oneMinus();
-      const thinning = sin(rise.mul(15).sub(steamTime.mul(1.4)).add(phase)).mul(0.23).add(0.77);
-      return softness.mul(thinning);
+    const wisp = (offset: number, phase: number, speed: number) => {
+      const flow = rise.mul(3.4).sub(steamTime.mul(speed));
+      const drift = mx_noise_float(vec2(flow, phase)).mul(rise.mul(0.31).add(0.035));
+      const width = rise.mul(0.20).add(0.049);
+      const distance = x.sub(offset).sub(drift).div(width);
+      const softness = distance.mul(distance).mul(-2.1).exp();
+      const density = mx_noise_float(vec2(flow.mul(1.65).add(phase), x.mul(2).add(phase)));
+      return softness.mul(smoothstep(-0.46, 0.33, density).mul(0.92).add(0.08));
     };
     steam.colorNode = mix(rgb(0xfffbf6), rgb(0xffead0), U.lamp.mul(0.55));
-    steam.opacityNode = wisp(-0.12, 0).add(wisp(0.13, 2.3))
-      .mul(smoothstep(0, 0.12, rise)).mul(smoothstep(0.45, 1, rise).oneMinus())
-      .mul(smoothstep(0.39, 0.5, abs(x)).oneMinus()).mul(mix(0.32, 0.19, U.day));
+    steam.opacityNode = wisp(-0.073, 1.4, 0.76).add(wisp(0.105, 5.7, 1.12).mul(0.74))
+      .mul(smoothstep(0, 0.23, rise)).mul(smoothstep(0.31, 1, rise).oneMinus())
+      .mul(smoothstep(0.32, 0.5, abs(x)).oneMinus()).mul(mix(0.20, 0.115, U.day));
     steam.mrtNode = mrt({ output, normal: vec4(0, 0, 0, 0) });
     for (const o of meshesOf(gltf.scene)) {
       ensureTangents(o.geometry);
@@ -533,7 +533,7 @@ export function createCabin(): Cabin {
         surface.getCenter(sprite.position);
         sprite.position.y = surface.max.y;
         sprite.center.set(0.5, 0);
-        sprite.scale.set(0.13, 0.23, 1);
+        sprite.scale.set(0.16, 0.23, 1);
         sprite.layers.set(SPRITE_LAYER);
         sprite.renderOrder = 5.75; // 유리와 빗방울 뒤에 합성하고, 앞쪽 실루엣은 김을 가린다.
         coffeeSteam.add(sprite);
