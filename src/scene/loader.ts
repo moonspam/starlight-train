@@ -42,14 +42,14 @@ export async function loadTexture(url: string, color = true, owned?: Set<THREE.T
 
 /** src/scene/tex/*.webp (blender/convert_textures.py 결과). 아직 없는 파일은 undefined. */
 const TEX = import.meta.glob('./tex/*.webp', { eager: true, import: 'default', query: '?url' }) as Record<string, string>;
-let compactNightSky = false;
-export function setCompactNightSky(compact: boolean) {
-  compactNightSky = compact;
+let compactTextures = false;
+export function setCompactTextures(compact: boolean) {
+  compactTextures = compact;
 }
 
 export function texUrl(name: string): string | undefined {
-  if (compactNightSky && (name === 'sky-night' || name === 'cloud-sea-sky-night')) name += '-4k';
-  return TEX[`./tex/${name}.webp`];
+  const compact = compactTextures ? TEX[`./tex/${name}-compact.webp`] : undefined;
+  return compact ?? TEX[`./tex/${name}.webp`];
 }
 
 /** glb 노드 중 이름이 prefix로 시작하는 빈 오브젝트 → 램프 목록 */

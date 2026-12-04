@@ -2,7 +2,7 @@
 import * as THREE from 'three/webgpu';
 import { createCabin, createPost, createStation, createStationSwap } from './scene';
 import { auroraEvent, cameraEffects, quality as sceneQuality, setQuality as setSceneQuality } from './scene/env';
-import { setCompactNightSky } from './scene/loader';
+import { setCompactTextures } from './scene/loader';
 import { createFpsGovernor, createSound, createWorld, detectQuality } from './systems';
 import { getLocationLabel } from './systems/world';
 import { createHud, stationNames } from './ui';
@@ -263,8 +263,8 @@ try {
   setSceneQuality(quality);
   const gl = backend === 'webgl' ? renderer.getContext() as WebGL2RenderingContext : undefined;
   const maxSkyWidth = gl ? gl.getParameter(gl.MAX_TEXTURE_SIZE) : 8192;
-  // Pick one size before station loading so later quality changes reuse the same URLs.
-  setCompactNightSky(sceneQuality.value !== 'high' || matchMedia('(pointer: coarse)').matches || maxSkyWidth < 8192);
+  // Pick texture sizes before asset loading so later quality changes reuse the same URLs.
+  setCompactTextures(sceneQuality.value !== 'high' || matchMedia('(pointer: coarse)').matches || maxSkyWidth < 8192);
   governor = createFpsGovernor(quality);
   const loaded = [0, 0];
   const progress = (i: number) => (p: number) => {

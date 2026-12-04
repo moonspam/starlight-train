@@ -74,7 +74,7 @@ FILES = [
     (CLOUD + 'far-peaks-day.png', 'cloud-sea-far-peaks-day-2', 'band', 4096, {}),
     (LAKE + 'far-hills-day.png', 'mirror-lake-far-hills-day', 'band', 4096, {}),
     # 구름 띠(cloud-sea-day-2)의 색을 따르므로 그보다 뒤에 둔다
-    *((CLOUD + f'cloud-puff-{i}.png', f'cloud-sea-puff-{i}', 'card', 384, {'centre': 'mass', 'square': 0.93, 'clear': 60, 'like': ('src/scene/tex/cloud-sea-day-2.webp', 0.75)}) for i in range(1, 7)),
+    *((CLOUD + f'cloud-puff-{i}.png', f'cloud-sea-puff-{i}', 'card', 768, {'centre': 'mass', 'square': 0.93, 'clear': 60, 'like': ('src/scene/tex/cloud-sea-day-2.webp', 0.75)}) for i in range(1, 7)),
 ]
 
 
