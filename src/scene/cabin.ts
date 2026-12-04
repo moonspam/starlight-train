@@ -144,6 +144,8 @@ export function createCabin(): Cabin {
   let updateExteriorLights: (() => void) | undefined;
   const spriteMRT = new Map<THREE.NodeMaterial, THREE.NodeMaterial["mrtNode"]>();
   const sunlight = new THREE.Group();
+  const coffeeSteam = new THREE.Group();
+  const steamTime = uniform(0);
   let plume: Stardust | undefined;
   let rain: THREE.Sprite | undefined;
   const snowfall = uniform(0);
@@ -171,6 +173,7 @@ export function createCabin(): Cabin {
     if (appliedQuality === next) return;
     const low = next === "low";
     sunlight.visible = next === "high";
+    coffeeSteam.visible = !low;
     if (plume) {
       plume.setQuality(next);
     }
@@ -505,9 +508,36 @@ export function createCabin(): Cabin {
     };
     for (const m of Object.values(mats)) if (m instanceof THREE.MeshBasicNodeMaterial) pbrMats.add(m);
     (mats.lamp as THREE.MeshBasicNodeMaterial).colorNode = rgb(0xffc77a).mul(U.lamp.mul(5.8).add(0.2)); // 낮엔 꺼진 듯
+    const steam = new THREE.SpriteNodeMaterial({ transparent: true, depthWrite: false });
+    const x = uv().x.sub(0.5), rise = uv().y;
+    const wisp = (offset: number, phase: number) => {
+      const flow = rise.mul(8 + phase).sub(steamTime.mul(1 + phase * 0.13)).add(phase);
+      const drift = sin(flow).add(sin(flow.mul(1.7)).mul(0.21)).mul(rise.mul(0.19).add(0.025));
+      const distance = abs(x.sub(offset).sub(drift));
+      const width = rise.mul(0.065).add(0.045);
+      const softness = smoothstep(0, width, distance).oneMinus();
+      const thinning = sin(rise.mul(15).sub(steamTime.mul(1.4)).add(phase)).mul(0.23).add(0.77);
+      return softness.mul(thinning);
+    };
+    steam.colorNode = mix(rgb(0xfffbf6), rgb(0xffead0), U.lamp.mul(0.55));
+    steam.opacityNode = wisp(-0.12, 0).add(wisp(0.13, 2.3))
+      .mul(smoothstep(0, 0.12, rise)).mul(smoothstep(0.45, 1, rise).oneMinus())
+      .mul(smoothstep(0.39, 0.5, abs(x)).oneMinus()).mul(mix(0.32, 0.19, U.day));
+    steam.mrtNode = mrt({ output, normal: vec4(0, 0, 0, 0) });
     for (const o of meshesOf(gltf.scene)) {
       ensureTangents(o.geometry);
       const old = o.material as THREE.Material;
+      if (old.name === 'coffee') {
+        const surface = new THREE.Box3().setFromObject(o);
+        const sprite = new THREE.Sprite(steam);
+        surface.getCenter(sprite.position);
+        sprite.position.y = surface.max.y;
+        sprite.center.set(0.5, 0);
+        sprite.scale.set(0.13, 0.23, 1);
+        sprite.layers.set(SPRITE_LAYER);
+        sprite.renderOrder = 5.75; // 유리와 빗방울 뒤에 합성하고, 앞쪽 실루엣은 김을 가린다.
+        coffeeSteam.add(sprite);
+      }
       o.material = mats[old.name] ?? mats.wall;
       old.dispose();
     }
@@ -548,7 +578,7 @@ export function createCabin(): Cabin {
       root.add(figure);
     }
     dress();
-    root.add(gltf.scene);
+    root.add(gltf.scene, coffeeSteam);
   }
 
   async function buildExterior() {
@@ -889,6 +919,7 @@ export function createCabin(): Cabin {
       const mine = seated && cameraEffects.outside && (friends.length > 0 || mode !== 'terrace');
       figures.forEach((figure, seat) => { figure.visible = seat === mySeat ? mine : friends.includes(seat); });
       updateEnv(state, dt);
+      if (coffeeSteam.visible) steamTime.value += dt * (reducedMotion.matches ? 0.09 : 0.85);
       if (conductor.update(dt, Date.now(), introTime < 0 && !trip, seats, mySeat, friends, callConductor)) stampListener?.();
       // 눈과 비가 서로 바뀔 때는 서서히, 역이 바뀔 때는 (구름에 가려진 사이) 바로
       const snow = Number(state.station === 'frostForest' && state.weather === 'snow');
