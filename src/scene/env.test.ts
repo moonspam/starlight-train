@@ -31,3 +31,17 @@ test('keeps the cloud drift continuous when the wind changes', () => {
   expect(U.drift.value - before).toBeGreaterThan(0);
   expect(U.drift.value - before).toBeLessThan(1);
 });
+
+test('rotates sunlight and moonlight with the station sky and resets on swap', () => {
+  const state = at('clear', 0);
+  updateEnv(state, 0);
+  const sun = U.sunDir.value.clone();
+  const moon = U.moonDir.value.clone();
+  updateEnv(state, 0, Math.PI / 2);
+  expect(U.sunDir.value.x).toBeCloseTo(sun.z);
+  expect(U.sunDir.value.y).toBeCloseTo(sun.y);
+  expect(U.moonDir.value.x).toBeCloseTo(moon.z);
+  updateEnv(state, 0);
+  expect(U.sunDir.value).toEqual(sun);
+  expect(U.moonDir.value).toEqual(moon);
+});

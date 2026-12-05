@@ -913,7 +913,7 @@ export function createCabin(): Cabin {
       onProgress?.(1);
     },
     setQuality,
-    update(state: WorldState, dt: number) {
+    update(state: WorldState, dt: number, skyYaw?: number) {
       camera.layers.enable(SPRITE_LAYER);
       // 밖에 나가 있으면 빗방울은 보이지 않으니 그리지 않는다 (지난 프레임의 값이면 충분하다)
       for (const drops of raindrops) drops.visible = U.rain.value > 0 && !cameraEffects.outside;
@@ -921,7 +921,7 @@ export function createCabin(): Cabin {
       // 혼자 테라스에 나와 있을 때는 자리가 비어 있다 (거기 서 있는 것이 나다). 친구와 탔으면 단체 사진을 위해 둔다
       const mine = seated && cameraEffects.outside && (friends.length > 0 || mode !== 'terrace');
       figures.forEach((figure, seat) => { figure.visible = seat === mySeat ? mine : friends.includes(seat); });
-      updateEnv(state, dt);
+      updateEnv(state, dt, skyYaw);
       updateRunningGear?.(U.offset.value, reducedMotion.matches);
       if (coffeeSteam.visible) steamTime.value += dt * (reducedMotion.matches ? 0.09 : 0.85);
       if (conductor.update(dt, Date.now(), introTime < 0 && !trip, seats, mySeat, friends, callConductor)) stampListener?.();

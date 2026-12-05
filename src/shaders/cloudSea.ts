@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
 import type { Quality } from '../types';
 import {
-  attribute, cameraPosition, clamp, cos, cross, dot, float, fract, length, mix, normalize,
+  abs, attribute, cameraPosition, clamp, cos, cross, dot, float, fract, length, max, mix, normalize,
   positionLocal, positionWorld, sin, smoothstep, step, texture, uniform, uv, vec2, vec3,
 } from 'three/tsl';
 import { U } from './env';
@@ -25,7 +25,7 @@ export function cloudMoonlight(art: THREE.Node<'vec3'>) {
   return vec3(.43, .50, .64).mul(art.r.mul(.65).add(.35)).mul(path.mul(shimmer).mul(visible));
 }
 
-export function cloudCards(images: THREE.Texture[], rainSites: readonly (readonly [number, number])[]) {
+export function cloudCards(images: THREE.Texture[], rainSites: readonly (readonly [number, number])[], orbit: THREE.Node<'vec4'>) {
   const root = new THREE.Group();
   const drift = uniform(0), rise = uniform(0), stormLight = uniform(0);
   const seed = THREE.MathUtils.seededRandom;
@@ -65,14 +65,17 @@ export function cloudCards(images: THREE.Texture[], rainSites: readonly (readonl
 
     const puff = attribute('puff', 'vec4'), shape = attribute('shape', 'vec4');
     const wrap = (value: THREE.Node<'float'>) => fract(value.div(puff.w).add(.5)).sub(.5).mul(puff.w);
-    const center = vec3(mix(wrap(puff.x.add(drift)), puff.x, shape.z),
-      puff.y.add(rise), mix(wrap(puff.z.sub(drift.mul(.38))), puff.z, shape.z));
+    const x = mix(wrap(puff.x.add(drift).sub(orbit.x)), puff.x, shape.z);
+    const z = mix(wrap(puff.z.sub(drift.mul(.38)).sub(orbit.y)), puff.z, shape.z);
+    const center = vec3(x.mul(orbit.z).add(z.mul(orbit.w)), puff.y.add(rise), z.mul(orbit.z).sub(x.mul(orbit.w)));
     const toward = normalize(cameraPosition.sub(center).add(vec3(.0001, 0, 0)));
     const right = normalize(vec3(toward.z, 0, toward.x.negate()));
     const up = cross(toward, right);
-    const clearing = smoothstep(.58, 1.2, length(center.xz.sub(vec2(-73, -15)).div(vec2(43, 52))));
+    const clearing = smoothstep(.58, 1.2, length(vec2(x, z).sub(vec2(-73, -15)).div(vec2(43, 52))));
     const opens = smoothstep(.23, .35, U.rain).mul(step(puff.w, 300)).mul(float(1).sub(shape.z));
-    const size = shape.x.mul(mix(float(1), clearing, opens));
+    // Let tiled cards recede before wrapping to the other side of the train.
+    const edge = smoothstep(0, .07, float(.5).sub(max(abs(x), abs(z)).div(puff.w)));
+    const size = shape.x.mul(mix(float(1), clearing, opens)).mul(mix(edge, 1, shape.z));
     const material = new THREE.MeshBasicNodeMaterial({ side: THREE.DoubleSide, alphaTest: .24 });
     material.positionNode = center.add(right.mul(positionLocal.x.mul(size))).add(up.mul(positionLocal.y.mul(size).mul(shape.y)));
     const sample = texture(images[index], uv());

@@ -51,6 +51,7 @@ export interface WorldState {
 /** 역 장면 (art). main.ts가 root를 장면에 붙인다. */
 export interface StationScene {
   readonly root: Object3D;
+  skyYaw?(progress: number): number;
   load(quality: Quality, onProgress?: Progress): Promise<void>;
   /** 실행 중 품질 단계 변경 (프레임이 떨어지면 main.ts가 내린다). */
   setQuality(quality: Quality): void;
@@ -77,7 +78,7 @@ export interface Cabin {
   load(quality: Quality, canvas: HTMLElement, onProgress?: Progress): Promise<void>;
   /** 실행 중 품질 단계 변경. */
   setQuality(quality: Quality): void;
-  update(state: WorldState, dt: number): void;
+  update(state: WorldState, dt: number, skyYaw?: number): void;
   /**
    * 첫 화면: 밖에서 보기보다 멀리서, 달리는 열차를 본다 (승차권 뒤). load 뒤에 부른다. 여기서 setMode('seat')가 탑승이다 (창으로 날아 들어와 앉는다).
    * ticketTop은 승차권 윗변의 화면 y(px). 열차를 그 위에 남은 화면의 가운데에 둔다.

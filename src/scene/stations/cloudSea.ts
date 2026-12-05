@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
 import {
-  abs, attribute, cameraPosition, dot, float, fract, length, max, mix, mx_noise_float, normalWorld, normalize, positionLocal, positionWorld,
-  smoothstep, step, texture, time, uniform, uv, vec2, vec3,
+  abs, attribute, cameraPosition, cos, dot, fract, length, mix, mx_noise_float, normalWorld, normalize, positionLocal, positionWorld,
+  sin, smoothstep, step, texture, time, uniform, uv, vec2, vec3,
 } from 'three/tsl';
 import type { Quality, StationScene } from '../../types';
 import { CLOUD_DUSK, CLOUD_NIGHT, cloudCards, cloudMoonlight, rainbowMaterial } from '../../shaders/cloudSea';
@@ -18,14 +18,12 @@ const SPAN = 24;
 const RAIL_Y = -.83;
 const SLEEPER_GAP = .75;
 const RAIN_SITES = [[-50, 10], [-72, 35], [-86, -41], [-123, -9], [63, 26]] as const;
-const AHEAD = [13, 42, .64] as const;
-const BEHIND = [9, 112, 1.14] as const;
-const trackX = (z: number) => {
-  const [start, easeIn, slope] = z > 0 ? AHEAD : BEHIND;
-  const bend = Math.max(0, Math.abs(z) - start);
-  return -bend * bend / (easeIn + slope * bend);
-};
-const trackYaw = (z: number) => Math.atan2(trackX(z + .5) - trackX(z - .5), 1);
+const TAU = 2 * Math.PI;
+const RADIUS = LOOP / TAU;
+const SPANS = LOOP / SPAN;
+const trackX = (distance: number) => RADIUS * (1 - Math.cos(distance / RADIUS));
+const trackZ = (distance: number) => RADIUS * Math.sin(distance / RADIUS);
+const skyYaw = (progress: number) => (.5 - progress) * TAU;
 const { clamp: limit, smoothstep: ease, lerp } = THREE.MathUtils;
 
 function trackMesh(source: THREE.BufferGeometry, material: THREE.Material, count: number, spacing: number) {
@@ -42,38 +40,30 @@ function trackMesh(source: THREE.BufferGeometry, material: THREE.Material, count
 
 function rail(side: number) {
   const points: THREE.Vector3[] = [];
-  for (let z = -2400; z <= 2400; z += 8) {
-    const yaw = trackYaw(z);
-    points.push(new THREE.Vector3(trackX(z) + side * .72 * Math.cos(yaw), RAIL_Y - .055, z - side * .72 * Math.sin(yaw)));
+  const end = LOOP / 2;
+  for (let distance = -end; distance < end; distance += 6) {
+    const angle = distance / RADIUS;
+    points.push(new THREE.Vector3(trackX(distance) + side * .72 * Math.cos(angle),
+      RAIL_Y - .055, trackZ(distance) - side * .72 * Math.sin(angle)));
   }
-  return new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points), 880, .055, 6),
+  return new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points, true), 880, .055, 6, true),
     receiveHeadlamp(toon({ albedo: rgb(0xaaaab0), outdoor: true, lamps: [] })));
 }
 
 // Deform the ends in track space so neighboring 24 m spans stay joined on the curve.
 function trackPosition(spacing: number) {
   const p = positionLocal;
-  const z = p.z.add(attribute('spanZ', 'float')).sub(fract(U.offset.div(spacing)).mul(spacing));
-  const front = step(0, z);
-  const start = mix(float(BEHIND[0]), float(AHEAD[0]), front);
-  const easeIn = mix(float(BEHIND[1]), float(AHEAD[1]), front);
-  const slope = mix(float(BEHIND[2]), float(AHEAD[2]), front);
-  const bend = max(0, abs(z).sub(start));
-  const denominator = easeIn.add(bend.mul(slope));
-  const x = bend.mul(bend).div(denominator).negate();
-  const dx = bend.mul(easeIn.add(denominator)).div(denominator.mul(denominator)).mul(float(1).sub(front.mul(2)));
-  const basis = normalize(vec2(1, dx));
-  return vec3(x.add(p.x.mul(basis.x)), p.y, z.sub(p.x.mul(basis.y)));
+  const angle = p.z.add(attribute('spanZ', 'float')).sub(fract(U.offset.div(spacing)).mul(spacing)).div(RADIUS);
+  const radius = p.x.negate().add(RADIUS);
+  return vec3(cos(angle).mul(radius).negate().add(RADIUS), p.y, sin(angle).mul(radius));
 }
 
-function paintedLayer(image: THREE.Texture, radius: number, bottom: number, height: number, cycles: number, cloud = false) {
+function paintedLayer(image: THREE.Texture, radius: number, bottom: number, height: number, cloud = false) {
   image.wrapT = THREE.ClampToEdgeWrapping;
   const art = image.image as { width: number; height: number };
   const repeats = Math.max(1, Math.round(2 * Math.PI * radius * art.height / (height * art.width)));
-  // Moving one whole tile per cycle keeps the timetable's progress wrap invisible.
   const coord = uv();
-  const phase = U.offset.div(LOOP).mul(cycles).add(.23);
-  const sample = texture(image, vec2(coord.x.mul(repeats).add(phase), coord.y));
+  const sample = texture(image, vec2(coord.x.mul(repeats).add(.23), coord.y));
   const night = sample.rgb.mul(cloud ? CLOUD_NIGHT : vec3(.15, .25, .48));
   const dusk = sample.rgb.mul(cloud ? CLOUD_DUSK : vec3(.98, .51, .41));
   let color = mix(mix(night, sample.rgb, U.day), dusk, U.dusk.mul(.73));
@@ -146,6 +136,10 @@ function createBolt() {
 
 export function createCloudSea(): StationScene {
   const root = new THREE.Group();
+  const panorama = new THREE.Group();
+  // Train position in the cloud field, then the cosine and sine of the inverse heading.
+  const orbit = uniform(new THREE.Vector4(0, 0, 1, 0));
+  const localCamera = new THREE.Vector3();
   const owned = new Set<THREE.Texture>();
   let clouds: ReturnType<typeof cloudCards> | undefined;
   const rain = createRain();
@@ -162,7 +156,7 @@ export function createCloudSea(): StationScene {
   const cover = farTies(new THREE.MeshBasicNodeMaterial());
   cover.colorNode = wood.colorNode;
   cover.positionNode = trackPosition(SPAN);
-  const far = trackMesh(new THREE.PlaneGeometry(2.4, SPAN, 1, 12).rotateX(-Math.PI / 2).translate(0, RAIL_Y - .1, 0), cover, 152, SPAN);
+  const far = trackMesh(new THREE.PlaneGeometry(2.4, SPAN, 1, 12).rotateX(-Math.PI / 2).translate(0, RAIL_Y - .1, 0), cover, SPANS, SPAN);
   far.renderOrder = -1;
   const fade = uniform(0), beaconOpacity = uniform(0);
   const bank = uniform(0);
@@ -174,7 +168,8 @@ export function createCloudSea(): StationScene {
   let fresh = true;
   let elapsed = 0, flashAge = 8, drift = 0, cloudY = 0;
 
-  root.add(rain.lines, rain.curtains, bow, bolt, sleepers, far, rail(-1), rail(1));
+  panorama.add(rain.lines, rain.curtains, bow, bolt);
+  root.add(panorama, sleepers, far, rail(-1), rail(1));
 
   function mist(material: THREE.MeshBasicNodeMaterial) {
     const distance = length(positionWorld.sub(cameraPosition));
@@ -209,6 +204,7 @@ export function createCloudSea(): StationScene {
 
   return {
     root,
+    skyYaw,
     async load(quality, onProgress) {
       if (started || disposed) throw new Error('Cloud Sea station cannot be loaded again');
       started = true;
@@ -240,15 +236,15 @@ export function createCloudSea(): StationScene {
         sky = new THREE.Mesh(new THREE.SphereGeometry(2800, 64, 32), skyMaterial('high', skyTextures));
         sky.renderOrder = 1000;
         sky.frustumCulled = false;
-        root.add(sky);
+        panorama.add(sky);
         const [, , peaks, islands, cloudBank, cliff, moss, viaduct, facade, ...puffs] = textures;
         for (const puff of puffs) puff.wrapS = puff.wrapT = THREE.ClampToEdgeWrapping;
-        clouds = cloudCards(puffs, RAIN_SITES);
+        clouds = cloudCards(puffs, RAIN_SITES, orbit);
         root.add(clouds.root);
-        root.add(paintedLayer(peaks, 1530, -124, 194, 1));
+        panorama.add(paintedLayer(peaks, 1530, -124, 194));
         // The closer cloud cylinder hides the rock bases below the horizon.
-        root.add(paintedLayer(islands, 680, -83, 137, 2));
-        root.add(paintedLayer(cloudBank, 485, -61, 59, 3, true));
+        panorama.add(paintedLayer(islands, 680, -83, 137));
+        panorama.add(paintedLayer(cloudBank, 485, -61, 59, true));
 
         const palette: Record<string, number> = {
           stone: 0xa3917c, trim: 0xbfa37e, rock: 0x7c5a43, moss: 0x637644, roof: 0x75483e, wood: 0x503429,
@@ -259,7 +255,7 @@ export function createCloudSea(): StationScene {
         bridge.value.scene.traverse((o) => {
           if (!(o instanceof THREE.Mesh)) return;
           const material = (o.material as THREE.Material).name === 'trim' ? trim : stone;
-          root.add(trackMesh(o.geometry, material, 152, SPAN));
+          root.add(trackMesh(o.geometry, material, SPANS, SPAN));
         });
 
         const stopMats = new Map<string, THREE.MeshBasicNodeMaterial>();
@@ -326,9 +322,12 @@ export function createCloudSea(): StationScene {
       elapsed += dt;
       const offset = state.progress * LOOP;
       const z = LOOP / 2 - offset;
+      const yaw = skyYaw(state.progress);
+      panorama.rotation.y = yaw;
+      orbit.value.set(trackX(-z), trackZ(-z), Math.cos(yaw), Math.sin(yaw));
       if (lighthouse) {
-        lighthouse.position.set(trackX(z), 0, z);
-        lighthouse.rotation.y = trackYaw(z);
+        lighthouse.position.set(trackX(z), 0, trackZ(z));
+        lighthouse.rotation.y = z / RADIUS;
         lighthouse.visible = Math.abs(z) < 720;
         fade.value = ease(Math.abs(z), 420, 710);
       }
@@ -354,7 +353,8 @@ export function createCloudSea(): StationScene {
       rainbow.opacity.value = (1 - ease(amount, .12, .56)) * U.day.value * .7 * pouring;
       bow.visible = rainbow.opacity.value > .005;
       if (bow.visible && shared.camera) {
-        bow.rotation.y = Math.atan2(shared.camera.position.x - bow.position.x, shared.camera.position.z - bow.position.z);
+        panorama.worldToLocal(localCamera.copy(shared.camera.position));
+        bow.rotation.y = Math.atan2(localCamera.x - bow.position.x, localCamera.z - bow.position.z);
       }
       flashAge += dt;
       if (storm && flashAge > 3.4 && Math.random() < dt * (1.4 + amount)) {

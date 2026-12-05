@@ -341,7 +341,7 @@ renderer.setAnimationLoop((t) => {
   const state = { ...raw0, transition: swap.update(raw0, dt) };
   hud.tick(state);
   shareSky(state);
-  cabin.update(state, dt);
+  cabin.update(state, dt, swap.station.skyYaw?.(state.progress));
   if (who && auroraEvent !== undefined && auroraEvent !== notedAurora) {
     notedAurora = auroraEvent;
     hud.note("북쪽 하늘에 오로라가 피었어요.");

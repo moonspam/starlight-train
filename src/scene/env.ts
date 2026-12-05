@@ -106,14 +106,14 @@ function updateAurora(state: WorldState, altitude: number, dt: number) {
   U.auroraTime.value = (flow?.motion ?? seconds) / scale;
 }
 
-export function updateEnv(s: WorldState, dt: number) {
+export function updateEnv(s: WorldState, dt: number, skyYaw = 0) {
   env.time += dt;
   const alt = forcedSun ?? s.sun.altitude;
   updateAurora(s, alt, dt);
   const day = THREE.MathUtils.smoothstep(alt, -0.12, 0.2);
   const dusk = Math.max(0, 1 - Math.abs(alt - 0.02) / 0.16) * (1 - day * 0.5);
-  dirFrom(alt, forcedAz ?? s.sun.azimuth, U.sunDir.value);
-  dirFrom(forcedMoon ?? s.moon.altitude, forcedMoonAz ?? s.moon.azimuth, U.moonDir.value);
+  dirFrom(alt, (forcedAz ?? s.sun.azimuth) - skyYaw, U.sunDir.value);
+  dirFrom(forcedMoon ?? s.moon.altitude, (forcedMoonAz ?? s.moon.azimuth) - skyYaw, U.moonDir.value);
   U.moonPhase.value = forcedPhase ?? s.moon.phase;
   U.moonIllum.value = forcedPhase === null ? s.moon.illumination : (1 - Math.cos(forcedPhase * Math.PI * 2)) / 2;
 
