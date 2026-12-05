@@ -28,6 +28,26 @@ XS, ZE, TOPS, BOT, T = 1.56, 3.16, 2.35, -0.3, 0.06  # 객실 내부(z ±3.0, �
 RAIL = -0.83
 R2, RC = 3.48, -0.7                                  # 지붕 아치 반지름·중심 높이
 roof_y = lambda x: RC + math.sqrt(R2 * R2 - x * x)  # noqa: E731
+NA, X2, Z2 = 28, 1.66, ZE + 0.12
+
+
+def roof_profile(half_width, segments, height):
+    return [(half_width * (2 * i / segments - 1), height(half_width * (2 * i / segments - 1)))
+            for i in range(segments + 1)]
+
+
+def under_roof(profile, half_width):
+    # Follow the actual roof facets, overlapping the underside without crossing the top.
+    top = []
+    for (x0, y0), (x1, y1) in zip(profile[:-1], profile[1:]):
+        lo, hi = max(x0, -half_width), min(x1, half_width)
+        if lo < hi:
+            top.append((lo, y0 + (y1 - y0) * (lo - x0) / (x1 - x0) - 0.015))
+    top.append((half_width, top[0][1]))
+    return list(reversed(top))
+
+
+coach_roof = roof_profile(X2, NA, roof_y)
 
 PROF_FRAME = [(-0.03, 0), (-0.03, 0.02), (-0.01, 0.035), (0.02, 0.03), (0.035, 0.012), (0.035, 0)]
 
@@ -64,8 +84,7 @@ side('left', LEFT, SHELL_HOLES)
 side('right', RIGHT, SHELL_HOLES)
 
 # 양 끝 벽: 뒤(큰 창), 앞(출입문)
-arch = [(XS * (1 - 2 * k / 20), roof_y(XS * (1 - 2 * k / 20))) for k in range(21)]
-end_outline = [(-XS, BOT), (XS, BOT)] + arch
+end_outline = [(-XS, BOT), (XS, BOT)] + under_roof(coach_roof, XS)
 REAR = frame((0, 0, -ZE), (-1, 0, 0), (0, 0, -1))
 FRONT = frame((0, 0, ZE), (1, 0, 0), (0, 0, 1))
 door = (-0.44, BOT + 0.25, 0.44, 2.03)
@@ -91,8 +110,7 @@ import bmesh  # noqa: E402
 import bpy  # noqa: E402
 from mathutils import Vector  # noqa: E402
 bm = bmesh.new()
-NA, X2, Z2 = 28, 1.66, ZE + 0.12
-rows = [[bm.verts.new((x, roof_y(x), z)) for x in [-X2 + 2 * X2 * i / NA for i in range(NA + 1)]] for z in (-Z2, Z2)]
+rows = [[bm.verts.new((x, y, z)) for x, y in coach_roof] for z in (-Z2, Z2)]
 for i in range(NA):
     f = bm.faces.new((rows[0][i], rows[0][i + 1], rows[1][i + 1], rows[1][i]))
     f.normal_update()
@@ -103,7 +121,7 @@ geo.new_obj('ink_roof', bm, 'roof', frame((0, 0, 0), (1, 0, 0), (0, 0, 1)))
 ROOM = frame((0, 0, 0), (1, 0, 0), (0, 0, 1))
 for x in (-1, 1):
     box(ROOM, f'eave{x}', 'brass', (0.06, 0.06, 2 * Z2), (x * X2, roof_y(X2) - 0.02, 0), 0.01)
-    box(ROOM, f'gutter{x}', 'roof', (0.14, 0.05, 2 * Z2), (x * 1.6, TOPS + 0.02, 0), 0.01)
+    box(ROOM, f'gutter{x}', 'roof', (0.14, 0.05, 2 * Z2), (x * 1.6, roof_y(X2) - 0.03, 0), 0.01)
 for k in range(3):  # 지붕 환기구
     z = -1.4 + k * 1.4
     box(ROOM, f'ink_vent{k}', 'roof', (0.35, 0.16, 0.35), (0, roof_y(0) + 0.06, z), 0.04, 3)
@@ -259,7 +277,12 @@ for count, low, high in ((152, 0.135, 0.215), (122, 0.069, 0.125)):
 
 # ── 기관차 ──
 CZ0, CZ1, BZ1 = 6.2 + DZ, 8.1 + DZ, 12.3 + DZ
-box(ROOM, 'ink_cab', 'body', (2.6, 2.3, CZ1 - CZ0), (0, -0.1 + 1.15, (CZ0 + CZ1) / 2), 0.04, 3)
+rr, rcy = 2.2, 2.25 - 2.2 + 0.25
+cab_profile = roof_profile(1.45, 16, lambda x: rcy + math.sqrt(rr * rr - x * x))
+cab_top = under_roof(cab_profile, 1.3)
+assert 1.80 < cab_top[0][1] < 2.2
+slab(frame((0, 0, CZ1), (1, 0, 0), (0, 0, 1)), 'ink_cab', 'body',
+     [(-1.3, -0.1), (1.3, -0.1)] + cab_top, [], CZ1 - CZ0)
 for s in (-1, 1):
     z = (CZ0 + CZ1) / 2 + 0.1
     box(ROOM, f'cabwin{s}', 'window', (0.02, 0.62, 0.8), (s * 1.31, 1.45, z), 0.0)
@@ -270,8 +293,7 @@ for s in (-1, 1):
 for x in (-0.65, 0.65):
     box(ROOM, f'cabfront{x}', 'window', (0.55, 0.45, 0.02), (x, 1.75, CZ1 + 0.005), 0.0)
 cab_roof = bmesh.new()
-rr, rcy = 2.2, 2.25 - 2.2 + 0.25
-rws = [[cab_roof.verts.new((x, rcy + math.sqrt(rr * rr - x * x), z)) for x in [-1.45 + 2.9 * i / 16 for i in range(17)]]
+rws = [[cab_roof.verts.new((x, y, z)) for x, y in cab_profile]
        for z in (CZ0 - 0.25, CZ1 + 0.2)]
 for i in range(16):
     f = cab_roof.faces.new((rws[0][i], rws[0][i + 1], rws[1][i + 1], rws[1][i]))
@@ -285,6 +307,11 @@ for s in (-1, 1):
     tube(ROOM, 'cab_gutter', 'roof', [(s * 1.433, 1.958, z) for z in (CZ0 - 0.22, CZ1 + 0.17)], 0.015, seg=6)
     for h, x in ((-0.10, 1.19), (-0.30, 1.26), (-0.50, 1.31)):
         box(ROOM, 'cab_step', 'iron', (0.25, 0.07, 0.30), (s * x, h, CZ0 + 0.28), 0.012, 1)
+    for z in (CZ0 + 0.15, CZ0 + 0.41):
+        height, run = 0.55, s * 0.15
+        length = math.hypot(height, run)
+        fr = frame_axes((s * 1.235, -0.225, z), (0, 0, 1), (-run / length, height / length, 0))
+        box(fr, 'cab_step_stringer', 'iron', (0.043, length, 0.075), (0, 0, 0), 0.008, 1)
     tube(ROOM, 'cab_grab', 'brass',
          [(1.30 * s, 0.19, CZ0 + 0.17), (1.36 * s, 0.25, CZ0 + 0.17),
           (1.36 * s, 0.81, CZ0 + 0.17), (1.30 * s, 0.88, CZ0 + 0.17)], 0.014, seg=6)
