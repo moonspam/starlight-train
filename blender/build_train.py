@@ -108,7 +108,7 @@ for fr, nm in ((REAR, 'rear'), (FRONT, 'front')):
 # 지붕: 바깥으로 볼록한 아치 면 + 처마
 import bmesh  # noqa: E402
 import bpy  # noqa: E402
-from mathutils import Vector  # noqa: E402
+from mathutils import Matrix, Vector  # noqa: E402
 bm = bmesh.new()
 rows = [[bm.verts.new((x, y, z)) for x, y in coach_roof] for z in (-Z2, Z2)]
 for i in range(NA):
@@ -129,9 +129,35 @@ for k in range(3):  # 지붕 환기구
 # 차대·대차·바퀴
 box(ROOM, 'underframe', 'iron', (2.6, 0.14, 2 * ZE), (0, BOT - 0.07, 0), 0.01)
 
+GEAR = []
+CRANK = 0.18
+
+
+def moving(name, start, pivot, **props):
+    parts = geo.objects[start:]
+    del geo.objects[start:]
+    origin = geo.B(*pivot)
+    for ob in parts:
+        ob.data.transform(Matrix.Translation(-origin) @ ob.matrix_world)
+        ob.matrix_world = Matrix.Identity(4)
+    ob = parts[0]
+    if len(parts) > 1:
+        with bpy.context.temp_override(active_object=ob, selected_editable_objects=parts, selected_objects=parts):
+            bpy.ops.object.join()
+    ob.name = name
+    ob.location = origin
+    ob.data.shade_smooth()
+    ob.data.set_sharp_from_angle(angle=math.radians(35))
+    for key, value in props.items():
+        ob[key] = value
+    GEAR.append(ob)
+
 
 def wheelset(z, r, name, xg=0.72, driving=False):
+    start = len(geo.objects)
+    center_y = RAIL + r
     for x in (-xg, xg):
+        side_start = len(geo.objects)
         sgn = 1 if x > 0 else -1
         prof = [(0, -0.06), (r, -0.06), (r + 0.03, -0.03), (r, 0.0), (r * 0.82, 0.0), (r * 0.8, 0.04), (0.08, 0.05), (0, 0.06)]
         center = (x, RAIL + r, z)
@@ -152,7 +178,20 @@ def wheelset(z, r, name, xg=0.72, driving=False):
         lathe(axle, f'ink_{name}{x}', 'wheel', prof, (0, 0, 0), 24, True)
         lathe(frame_axes((x + sgn * 0.065, RAIL + r, z), (0, 0, 1), (sgn, 0, 0)), f'{name}hub{x}', 'brass',
               [(0, 0.0), (0.07, 0.0), (0.05, 0.03), (0, 0.035)], (0, 0, 0), 12, True)
+        if driving:
+            pin = frame_axes((0.77 * sgn, center_y - CRANK, z), (0, 0, 1), (sgn, 0, 0))
+            lathe(pin, 'ink_crank_boss', 'wheel', [(0, 0), (0.074, 0), (0.074, 0.112), (0, 0.112)],
+                  (0, 0, 0), 12, True)
+            lathe(pin, 'crank_pin', 'brass', [(0, 0.115), (0.047, 0.115), (0.047, 0.177), (0, 0.177)],
+                  (0, 0, 0), 10, True)
+            if sgn > 0:
+                # Quarter the right wheel and its pin around the shared axle.
+                axle_center = geo.B(0, center_y, z)
+                quarter = Matrix.Translation(axle_center) @ Matrix.Rotation(math.pi / 2, 4, 'X') @ Matrix.Translation(-axle_center)
+                for ob in geo.objects[side_start:]:
+                    ob.matrix_world = quarter @ ob.matrix_world
     tube(ROOM, f'{name}axle', 'iron', [(-xg, RAIL + r, z), (xg, RAIL + r, z)], 0.04, up=(0, 1, 0))
+    moving(f'gear_{name}', start, (0, center_y, z), wheelRadius=r)
 
 
 def lathe_x(name, mat, prof, center, seg=24):
@@ -368,19 +407,23 @@ for x in (-0.85, 0.85):
           [(0, 0), (0.12, 0), (0.12, 0.2), (0.07, 0.2), (0.07, 0.32), (0, 0.32)], (0, 0, 0), 14, True)
 DR = 0.6
 DRIVERS = (CZ1 + 0.45, CZ1 + 1.75, CZ1 + 3.05)
-PIN_Y, CYL_Y = RAIL + DR - 0.18, 0.13
+AXLE_Y, CYL_Y = RAIL + DR, 0.13
+rod_length = math.hypot(CYL_Y - AXLE_Y + CRANK, BZ1 - 0.62 - DRIVERS[1])
+piston_length = 1.04  # Stays inside the cylinder at both ends of the stroke.
 for k, z in enumerate(DRIVERS):
     wheelset(z, DR, f'dw{k}', 0.74, driving=True)
 for s in (-1, 1):
-    for z in DRIVERS:
-        pin = frame_axes((0.77 * s, PIN_Y, z), (0, 0, 1), (s, 0, 0))
-        lathe(pin, 'ink_crank_boss', 'wheel', [(0, 0), (0.074, 0), (0.074, 0.112), (0, 0.112)],
-              (0, 0, 0), 12, True)
-        lathe(pin, 'crank_pin', 'brass', [(0, 0.115), (0.047, 0.115), (0.047, 0.177), (0, 0.177)],
-              (0, 0, 0), 10, True)
-    link('coupling_rod', 'iron', s * 0.846, (PIN_Y, DRIVERS[0] - 0.06), (PIN_Y, DRIVERS[-1] + 0.06), 0.10, 0.046)
-    crosshead_z = BZ1 - 0.62
-    link('main_rod', 'iron', s * 0.905, (PIN_Y, DRIVERS[1]), (CYL_Y, crosshead_z), 0.113, 0.05)
+    side_name = 'left' if s < 0 else 'right'
+    pin_y, pin_dz = (AXLE_Y - CRANK, 0) if s < 0 else (AXLE_Y, -CRANK)
+    pin_z = DRIVERS[1] + pin_dz
+    start = len(geo.objects)
+    link('coupling_rod', 'iron', s * 0.846, (pin_y, DRIVERS[0] + pin_dz - 0.06),
+         (pin_y, DRIVERS[-1] + pin_dz + 0.06), 0.10, 0.046)
+    moving(f'gear_coupling_{side_name}', start, (s * 0.846, pin_y, pin_z))
+    crosshead_z = pin_z + math.sqrt(rod_length**2 - (CYL_Y - pin_y)**2)
+    start = len(geo.objects)
+    link('main_rod', 'iron', s * 0.905, (pin_y, pin_z), (CYL_Y, crosshead_z), 0.113, 0.05)
+    moving(f'gear_main_{side_name}', start, (s * 0.905, pin_y, pin_z))
     lathe_x('piston_cylinder', 'iron', [(0, 0), (0.199, 0), (0.23, 0.065), (0.23, 0.58), (0.198, 0.65), (0, 0.65)],
             (s * 0.905, CYL_Y, BZ1 + 0.065), 18)
     for z in (BZ1 + 0.055, BZ1 + 0.674):
@@ -390,9 +433,11 @@ for s in (-1, 1):
         a = k * math.tau / 8
         lathe_x('cylinder_bolt', 'brass', [(0, 0), (0.022, 0), (0.022, 0.022), (0, 0.022)],
                 (s * 0.905 + 0.177 * math.cos(a), CYL_Y + 0.177 * math.sin(a), BZ1 + 0.73), 6)
-    lathe_x('piston_rod', 'brass', [(0, 0), (0.033, 0), (0.033, BZ1 + 0.1 - crosshead_z), (0, BZ1 + 0.1 - crosshead_z)],
+    start = len(geo.objects)
+    lathe_x('piston_rod', 'brass', [(0, 0), (0.033, 0), (0.033, piston_length), (0, piston_length)],
             (s * 0.905, CYL_Y, crosshead_z), 10)
     box(ROOM, 'crosshead', 'iron', (0.14, 0.16, 0.22), (s * 0.905, CYL_Y, crosshead_z), 0.02, 1)
+    moving(f'gear_slider_{side_name}', start, (s * 0.905, CYL_Y, crosshead_z))
     for dy in (-0.10, 0.10):
         box(ROOM, 'crosshead_guide', 'iron', (0.09, 0.046, 1.25),
             (s * 0.905, CYL_Y + dy, BZ1 - 0.53), 0.008, 1)
@@ -464,7 +509,7 @@ for i, x in enumerate((-RX + 0.02, RX - 0.02)):
     del geo.objects[n0:]
     geo.empty(f'L_terrace{i}', (hang[0], hang[1] - 0.18, hang[2] + 0.1), range=4.5, power=1.1)
 
-merged = geo.merge()
-geo.uv_maps(merged + SWAY, lightmap=True)
-geo.bake_ao(merged + SWAY, os.path.join(geo.ROOT, 'src/scene/train-ao.webp'), size=1024)
+merged = geo.merge() + SWAY + GEAR
+geo.uv_maps(merged, lightmap=True)
+geo.bake_ao(merged, os.path.join(geo.ROOT, 'src/scene/train-ao.webp'), size=1024)
 geo.export(OUT)

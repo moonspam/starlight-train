@@ -24,6 +24,7 @@ import smallUrl from '../../assets/textures/fx/sparkle-small.png';
 import { dust, makeSlot, MAX_STARS, meshesOf, rainStreaks, roundedRect, sampleTrip, type Slot, SPRITE_LAYER, sunBeams } from './cabinParts';
 import { createStardust, type Stardust } from './stardust';
 import { outdoorFog } from '../shaders/sky';
+import { runningGear } from './runningGear';
 import { aimHeadlamp, disposeTrainShadow, headlamp as head, TrainMaterial, trainExteriorView, trainNightLight, trainSun, updateTrainSun } from './trainLighting';
 
 // 내 자리 = 부스 A 창가 (glb의 seat-0 노드로 덮어쓴다). 처음 시선은 창 쪽 대각선.
@@ -142,6 +143,7 @@ export function createCabin(): Cabin {
   ]);
   const pbrMats = new Set<THREE.MeshBasicNodeMaterial>();
   let updateExteriorLights: (() => void) | undefined;
+  let updateRunningGear: ReturnType<typeof runningGear> | undefined;
   const spriteMRT = new Map<THREE.NodeMaterial, THREE.NodeMaterial["mrtNode"]>();
   const sunlight = new THREE.Group();
   const coffeeSteam = new THREE.Group();
@@ -593,6 +595,7 @@ export function createCabin(): Cabin {
       gltfLoader.loadAsync(trainUrl), loadLightmap(trainAoUrl),
       loadPbr('train-body'), loadPbr('brass'), loadPbr('iron'), loadPbr('roof'), loadPbr('wood-floor'),
     ]);
+    updateRunningGear = runningGear(gltf.scene, LOOP);
     const moon = new THREE.DirectionalLight(0xbacaff);
     const terraces = lampsOf(gltf.scene).map(({ pos, range, power }) => {
       const lamp = new THREE.PointLight(0xffbf79, 0, range);
@@ -919,6 +922,7 @@ export function createCabin(): Cabin {
       const mine = seated && cameraEffects.outside && (friends.length > 0 || mode !== 'terrace');
       figures.forEach((figure, seat) => { figure.visible = seat === mySeat ? mine : friends.includes(seat); });
       updateEnv(state, dt);
+      updateRunningGear?.(U.offset.value, reducedMotion.matches);
       if (coffeeSteam.visible) steamTime.value += dt * (reducedMotion.matches ? 0.09 : 0.85);
       if (conductor.update(dt, Date.now(), introTime < 0 && !trip, seats, mySeat, friends, callConductor)) stampListener?.();
       // 눈과 비가 서로 바뀔 때는 서서히, 역이 바뀔 때는 (구름에 가려진 사이) 바로
