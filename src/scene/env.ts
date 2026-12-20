@@ -1,3 +1,4 @@
+import { tunnelPass, lampSpacing } from './tunnel';
 // WorldState → 환경 uniform. 시간대별 에셋 없이 해 고도 하나로 낮·노을·밤을 잇는다.
 import * as THREE from 'three/webgpu';
 import type { Quality, WorldState } from '../types';
@@ -55,10 +56,20 @@ const DAY_Z = C(0x1a58d0), DAY_H = C(0x86c2f2);       // 01의 진한 파랑 낮
 const DUSK_Z = C(0x4a3f8f), DUSK_H = C(0xf2955a);     // 노을
 const GREY_Z = C(0x2c3848), GREY_H = C(0x56657a);     // 비구름 (낮에도 하얗게 날지 않게 짙은 푸른 회색)
 const tmp = new THREE.Color();
+// Linear diffuse ground returns, before sky, weather and window attenuation.
+const terrain: Record<WorldState['station'], THREE.Color> = {
+  wheat: new THREE.Color(1, .63, .26),
+  mirrorLake: new THREE.Color(.27, .68, .87),
+  frostForest: new THREE.Color(.76, .91, 1),
+  cloudSea: new THREE.Color(.82, .82, 1),
+  flowerGarden: new THREE.Color(1, .47, .56),
+};
+const auroraTint = new THREE.Color(.12, .88, .69);
 const WHITE = new THREE.Color(0.95, 0.92, 0.85);
 const FOG_NIGHT = C(0x1c2740), FOG_DAY = C(0xb9c6d0); // 안개 날씨: 파란 하늘 대신 희뿌연 잿빛 (밤엔 어두운 남회색)
 const haze = new THREE.Color();
 let flicker = 0;
+let snowStation: WorldState['station'] | undefined;
 
 /** 날씨가 바뀌면 서서히 따라가는 값. 하나가 0에서 1까지 가는 데 SLOW초, 탑승 직후 처음 받은 날씨는 QUICK초 */
 const SLOW = 45, QUICK = 6;
@@ -121,7 +132,7 @@ export function updateEnv(s: WorldState, dt: number, skyYaw = 0) {
   const k = THREE.MathUtils.clamp(s.intensity, 0, 1);
   const rainy = s.weather === 'rain' || s.weather === 'storm' || s.weather === 'snow';
   const rainTarget = rainy ? 0.35 + 0.65 * k : 0;
-  const cloudTarget = rainy ? 0.75 + 0.25 * k : s.weather === 'cloudy' ? 0.3 + 0.5 * k : s.weather === 'fog' ? 0.25 : 0.22 + 0.16 * day; // 맑은 낮엔 큰 뭉게구름
+  const cloudTarget = rainy ? 0.75 + 0.25 * k : s.weather === 'cloudy' ? 0.3 + 0.5 * k : s.weather === 'fog' ? 0.25 : 0.22 - 0.12 * day; // 맑은 낮은 옅은 구름만
   ease({
     rain: rainTarget,
     cloud: cloudTarget,
@@ -143,8 +154,23 @@ export function updateEnv(s: WorldState, dt: number, skyYaw = 0) {
   // 그림자 쪽은 차가운 하늘빛 (낮)
   U.sky.value.copy(h).lerp(tmp.copy(z), 0.3).lerp(WHITE, 0.35 * day).multiplyScalar(0.08 + 0.92 * day * (1 - 0.45 * rain));
 
+  const ground = U.windowBounce.value;
+  const overcast = Math.max(veil, rain, cloud * .65);
+  ground.copy(terrain[s.station]).lerp(WHITE, overcast * .58).lerp(h, dusk * .48);
+  ground.multiplyScalar(day * (1 - .52 * overcast) * (1 - s.transition * .8));
+  ground.add(tmp.copy(auroraTint).multiplyScalar(U.aurora.value * .48));
+
+  const pass = tunnelPass(s, LOOP);
+  U.tunnel.value = pass.cover;
+  if (pass.cover > 0) {
+    U.sky.value.multiplyScalar(1 - .97 * pass.cover);
+    ground.multiplyScalar(1 - pass.cover);
+    const pool = (.5 - .5 * Math.cos(pass.z * Math.PI * 2 / lampSpacing)) ** 3;
+    ground.add(tmp.setRGB(1, .45, .14).multiplyScalar(.78 * pool * pass.cover));
+  }
+
   // 램프: 밤엔 주 조명, 낮엔 약하게. 뇌우는 가끔 깜빡인다.
-  let lamp = 1 - 0.9 * day; // 낮엔 거의 끈다
+  let lamp = 1 - 0.9 * day * (1 - pass.cover); // 낮엔 거의 끈다
   if (s.weather === 'storm') {
     if (flicker <= 0 && Math.random() < dt * 0.35) flicker = 0.25 + Math.random() * 0.35;
     if (flicker > 0) {
@@ -156,11 +182,21 @@ export function updateEnv(s: WorldState, dt: number, skyYaw = 0) {
   U.day.value = day;
   U.dusk.value = dusk;
   U.cloud.value = cloud;
+  // U.rain은 전체 강수량이다. 역 전환 때는 즉시, 같은 역에서 비와 눈이 바뀌면 8초간 섞는다.
+  const snow = Number(s.weather === 'snow');
+  if (s.station !== snowStation || U.rain.value === 0 || rain === 0) U.snow.value = snow;
+  else if (rainy) U.snow.value = THREE.MathUtils.clamp(snow, U.snow.value - dt / 8, U.snow.value + dt / 8);
+  snowStation = s.station;
   U.rain.value = rain;
   U.fog.value = fog;
   U.veil.value = veil;
   U.wind.value = eased.wind;
   U.drift.value += eased.wind * dt;
+  const previous = U.offset.value / LOOP;
+  // Only trigger on a continuous arrival, never when loading a parked train.
+  U.arrivalAge.value = s.progress === .5 && previous >= .485 && previous < .5
+    ? 0 : Math.min(4, U.arrivalAge.value + dt);
+  U.rolling.value = Math.min(1, Math.sqrt(Math.abs(s.progress - .5) / .015));
   U.offset.value = s.progress * LOOP;
   U.breath.value = eased.breath;
   env.day = day;

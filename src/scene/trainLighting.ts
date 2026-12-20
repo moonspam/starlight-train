@@ -43,7 +43,7 @@ Object.assign(trainSun.shadow, { shadowNode: trainShadow });
 const lastShadowDir = new THREE.Vector3();
 export function updateTrainSun(tier: Quality, outside: boolean) {
   const dir = U.sunDir.value;
-  const direct = U.day.value * (1 - U.cloud.value * 0.75) * (1 - U.rain.value * 0.9);
+  const direct = U.day.value * (1 - U.tunnel.value) * (1 - U.cloud.value * 0.75) * (1 - U.rain.value * 0.9);
   trainSun.color.setRGB(1, 0.95 - U.dusk.value * 0.19, 0.85 - U.dusk.value * 0.31);
   trainSun.intensity = 3.8 * direct * THREE.MathUtils.smoothstep(dir.y, 0, 0.13);
   trainSun.position.copy(center).addScaledVector(dir, 24);
@@ -56,7 +56,7 @@ export function updateTrainSun(tier: Quality, outside: boolean) {
   if (!enabled) trainSun.shadow.needsUpdate = false;
   shadowEnabled.value = Number(enabled);
   trainExteriorView.value = Number(outside);
-  trainNightLight.value = outside ? 1 - THREE.MathUtils.smoothstep(U.day.value, 0.02, 0.35) : 0;
+  trainNightLight.value = outside ? Math.max(U.tunnel.value, 1 - THREE.MathUtils.smoothstep(U.day.value, 0.02, 0.35)) : 0;
   reflectionDetail.value = tier === 'low' ? 0 : 1;
 }
 
@@ -106,7 +106,13 @@ export function receiveHeadlamp(material: THREE.MeshBasicNodeMaterial, groundSpi
     });
     return light;
   })();
-  material.colorNode = (material.colorNode as RGB).add(rgb(0xffe3ba).mul(spill));
+  // 흐리거나 그림자 맵이 꺼진 경우에도 차대 아래로 들어갈수록 하늘빛이 가려진다.
+  const contact = smoothstep(.48, 1.88, abs(positionWorld.x)).oneMinus()
+    .mul(smoothstep(-4.4, -2.9, positionWorld.z))
+    .mul(smoothstep(13.5, 15, positionWorld.z).oneMinus())
+    .mul(smoothstep(-2.1, -1.1, positionWorld.y))
+    .mul(smoothstep(-.77, -.35, positionWorld.y).oneMinus());
+  material.colorNode = (material.colorNode as RGB).mul(contact.mul(.68).oneMinus()).add(rgb(0xffe3ba).mul(spill));
   return material;
 }
 
@@ -117,16 +123,21 @@ class TrainSky extends THREE.LightingNode {
     const sky = (height: THREE.Node<'float'>) => {
       const color = mix(U.horizon, U.zenith, smoothstep(0, 1, height));
       const neutral = vec3(dot(color, vec3(0.2126, 0.7152, 0.0722)));
-      return mix(neutral, color, mix(0.46, 0.25, outsideNight)).mul(mix(0.7, 1.15, U.day).add(outsideNight.mul(0.18)));
+      return mix(mix(neutral, color, mix(0.46, 0.25, outsideNight)), vec3(.12, .085, .061), U.tunnel).mul(mix(0.7, 1.15, U.day).add(outsideNight.mul(0.18)));
     };
     const fill = sky(normalWorld.y.mul(0.5).add(0.45));
     const up = normalWorld.y.toVar();
     If(reflectionDetail.greaterThan(0), () => {
       up.assign(mix(up, reflectVector.y, roughness.oneMinus()));
     });
-    iblIrradiance.addAssign(fill.mul(mix(0.95, 3.4, U.day).add(outsideNight.mul(3.7))));
-    radiance.addAssign(sky(up).mul(outsideNight.mul(0.5).add(1)).mul(mix(0.45, 1, reflectionDetail))
-      .mul(smoothstep(-1, 0.15, up).mul(0.75).add(0.25)));
+    iblIrradiance.addAssign(fill.mul(mix(0.95, 2.55, U.day).add(outsideNight.mul(3.7))));
+    // Blur the reflected skyline according to the finish of each surface.
+    const blur = roughness.mul(.44).add(.035);
+    const skyline = smoothstep(blur.negate(), blur, up);
+    const ground = U.windowBounce.mul(.32).mul(U.tunnel.oneMinus()).add(sky(up).mul(.13));
+    const reflected = mix(ground, sky(up), skyline);
+    radiance.addAssign(reflected.mul(outsideNight.mul(0.5).add(1)).mul(mix(0.45, 1, reflectionDetail))
+      .mul(skyline.mul(skyline.oneMinus()).mul(roughness.oneMinus()).mul(1.7).add(1)));
     return null;
   }
 }

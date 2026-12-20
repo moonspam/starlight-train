@@ -30,11 +30,15 @@ export function createStationSwap(first: StationId, deps: {
     incoming = slot;
     slot.scene
       .load(deps.quality())
-      .then(() => deps.compile(slot.scene.root))
+      .then(() => {
+        // Skip GPU work if the timetable moved while assets were loading.
+        if (incoming === slot) return deps.compile(slot.scene.root);
+      })
       .then(() => {
         if (incoming !== slot) return slot.scene.dispose(); // 그사이 버려진 슬롯
         slot.ready = true;
       }, (err) => {
+        if (incoming !== slot) return slot.scene.dispose();
         console.error(err); // 못 불러오면 지금 역을 계속 보여 준다
         failedAt.set(id, performance.now());
         slot.scene.dispose();
@@ -58,8 +62,10 @@ export function createStationSwap(first: StationId, deps: {
     /** 매 프레임: 시간표에 맞춰 역을 준비·교체하고, 장면에 넘길 구름 강도를 돌려준다. */
     update(state: Route, dt: number): number {
       const now = performance.now();
-      // 버려야 할 슬롯: 시간표의 지금 역도 다음 역도 아님 (탭을 오래 숨겼다 돌아온 경우 등)
-      if (incoming && incoming.id !== state.station && incoming.id !== state.nextStation) {
+      // A jump can make the pending scene the next station while we still
+      // need to catch up with the current one. Never block the current slot.
+      const wanted = state.station === stationId ? state.nextStation : state.station;
+      if (incoming && incoming.id !== wanted) {
         const stale = incoming;
         incoming = null;
         if (stale.ready) stale.scene.dispose(); // 로딩 중이면 끝날 때 prepare가 정리한다

@@ -1,8 +1,8 @@
 // 창유리 (TSL): 김 서림(닦인 자국 포함), 풍경이 비치는 빗방울, 밖에서 보면 따뜻하게 빛나는 창. 출입문 간유리.
 import * as THREE from 'three/webgpu';
 import {
-  abs, cameraPosition, clamp, faceDirection, float, floor, Fn, fract, hash, length, max, mix, modelViewMatrix, mrt, mx_noise_float,
-  normalWorldGeometry, output, positionLocal, positionWorld,
+  abs, cameraPosition, clamp, faceDirection, float, floor, Fn, fract, hash, length, max, mix, modelViewMatrix, mx_noise_float,
+  normalWorldGeometry, positionLocal, positionWorld,
   screenUV, smoothstep, texture, time, uniform, uv, vec2, vec3, vec4, viewportTexture,
 } from 'three/tsl';
 import { U } from './env';
@@ -53,7 +53,7 @@ const waterHeight = Fn(([p, rain]: [THREE.Node<'vec2'>, F]) => {
   const path = float(1).sub(abs(toHead.x).div(0.0036)).max(0).mul(behind).mul(0.35).mul(smoothstep(0.55, 0.05, f.y.sub(headY)));
   const bead = vec2(toHead.x.div(0.0034), fract(p.y.mul(52)).sub(0.5).div(52).div(0.0036));
   const drops = float(1).sub(bead.dot(bead)).max(0).sqrt().mul(behind).mul(0.5);
-  return max(max(beads(38, 0, 0.6), beads(95, 37, 0.75)), max(max(head, drops), path).mul(on)).clamp(0, 1);
+  return max(max(beads(31, 0, 0.46), beads(68, 37, 0.42)), max(max(head, drops), path).mul(on)).clamp(0, 1);
 });
 
 function step01(x: F) {
@@ -72,18 +72,16 @@ export function raindropMaterial(rain: F) {
   const slope = vec2(waterHeight(p.add(vec2(e, 0)), rain).sub(h), waterHeight(p.add(vec2(0, e)), rain).sub(h)).div(e * 260).clamp(-1, 1).toVar();
   // 유리 면의 기울기를 화면 방향으로 옮긴다. 물방울은 볼록 렌즈라 가장자리가 반대편 풍경을 비춘다
   const tilt = modelViewMatrix.mul(vec4(slope.x, slope.y, 0, 0)).xy.toVar();
-  const behind = viewportTexture(screenUV.add(vec2(tilt.x.mul(0.07), tilt.y.mul(-0.11))).clamp(0.002, 0.998)).rgb;
+  const behind = viewportTexture(screenUV.add(vec2(tilt.x.mul(.029), tilt.y.mul(-.048))).clamp(0.002, 0.998)).rgb;
   const rim = smoothstep(0.35, 1, length(slope));
   const glint = smoothstep(0.55, 0.9, tilt.dot(vec2(0.45, -0.89))).mul(mix(float(0.1), float(0.3), U.day).add(U.lamp.mul(0.08)));
-  m.colorNode = behind.mul(float(1).sub(rim.mul(0.28))).add(glint);
-  m.opacityNode = smoothstep(0.04, 0.22, h);
-  m.mrtNode = mrt({ output, normal: vec4(0, 0, 0, 0) });
+  m.colorNode = behind.mul(float(1).sub(rim.mul(.14))).add(glint);
+  m.opacityNode = smoothstep(.03, .42, h).mul(.72);
   return m;
 }
 
 /**
  * 창유리 재질. wipe(김 마스크 텍스처, 1=김, 0=닦임)가 있으면 그 창만 그림이 된다.
- * 법선 MRT에는 투명(알파 0)으로 써서 먹선 검출을 흐트러뜨리지 않는다.
  */
 export function glassMaterial(wipe?: THREE.Texture) {
   const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide });
@@ -92,7 +90,7 @@ export function glassMaterial(wipe?: THREE.Texture) {
   const mottle = mx_noise_float(vec3(positionLocal.xy.mul(6), 0)).mul(0.15);
   // 따뜻한 낮에도 창 그림을 그릴 때는 닦인 자리가 풍경과 구분될 만큼 김을 남긴다.
   const drawing = wipe ? smoothstep(0.22, 1, fogMode) : float(0);
-  const density = mix(U.breath.mul(0.36), mix(U.breath, float(1.35), U.day), drawing);
+  const density = mix(U.breath.mul(mix(0.36, 0.09, U.day.mul(U.cloud.oneMinus()).mul(U.veil.oneMinus()))), mix(U.breath, float(1.35), U.day), drawing);
   let fog: F = mix(float(0.85), float(0.6), edge).add(mottle).mul(wipe ? fogMode : float(0.22));
   if (wipe) fog = fog.mul(mix(texture(wipe, q).r, float(1), fogRegrow));
   const inside = faceDirection.greaterThan(0);
@@ -105,24 +103,61 @@ export function glassMaterial(wipe?: THREE.Texture) {
   const reflected = view.negate().reflect(normal);
   const fresnel = facing.oneMinus().pow(5).mul(0.96).add(0.04);
   const sky = mix(U.horizon.mul(0.68), U.zenith, smoothstep(-0.18, 0.8, reflected.y));
-  // 객실 쪽에서 천장과 벽 쪽을 비추는 시야에는 따뜻한 램프 반사가 남는다.
-  const lamp = rgb(0xffcb90).mul(U.lamp).mul(smoothstep(-0.32, 0.55, reflected.y).mul(0.65).add(0.30));
-  const reflectedInside = mix(lamp, sky, U.day);
-  const insideReflection = fresnel.mul(mix(0.36, 0.27, U.day)).mul(fogAlpha.oneMinus());
+  // Intersect the reflected sightline with the cabin's symmetric lamp and
+  // window planes (build_cabin.py). No recursive render of the lake or glass.
+  const lamp = rgb(0xffca89).mul(U.lamp);
+  const windowDay = U.day.mul(U.tunnel.oneMinus());
+  let reflectedInside = mix(lamp.mul(.16), sky, windowDay);
+  let insideReflection = fresnel.mul(mix(.42, .22, U.day));
+  if (wipe) {
+    const slope = reflected.yz.div(abs(reflected.x).max(.035));
+    const hit = (distance: number) => positionWorld.yz.add(slope.mul(distance));
+    const shade = (p: THREE.Node<'vec2'>) => {
+      const y = p.x.sub(1.65);
+      const width = y.mul(-.31).add(.067).clamp(.045, .09);
+      const d = vec2(abs(p.y).sub(1).abs().sub(width), abs(y).sub(.064));
+      const core = smoothstep(-.012, .024, max(d.x, d.y)).oneMinus();
+      const halo = d.max(0).length().mul(6).oneMinus().max(0).pow(2);
+      return core.mul(1.65).add(halo.mul(.46));
+    };
+    const mid = positionWorld.yz.add(slope.mul(positionWorld.x.sub(U.domeShift).abs()));
+    const domeY = mid.x.sub(2.6);
+    const dome = vec2(domeY, abs(mid.y).sub(1).abs().sub(1)).length();
+    const diffuser = smoothstep(.13, .19, dome).oneMinus().mul(smoothstep(-.026, .012, domeY).oneMinus());
+    const ceiling = diffuser.mul(1.28).add(smoothstep(.12, .46, dome).oneMinus().mul(.29));
+    const lights = shade(hit(.17)).add(shade(hit(2.77))).add(ceiling);
+    const wall = hit(2.94);
+    const frameDist = max(abs(wall.x.sub(1.365)).sub(.585), abs(wall.y).sub(.85));
+    const trim = smoothstep(.012, .075, abs(frameDist)).oneMinus();
+    const panel = smoothstep(0, .12, frameDist).mul(smoothstep(2.85, 3.1, abs(wall.y)).oneMinus())
+      .mul(smoothstep(.58, .94, wall.x)).mul(smoothstep(2.05, 2.32, wall.x).oneMinus());
+    const wood = rgb(0xbe7049).mul(panel.mul(.22).add(trim.mul(.64)));
+    const night = windowDay.oneMinus().mul(drawing.mul(.92).oneMinus());
+    reflectedInside = reflectedInside.add(wood.mul(U.lamp)).add(lamp.mul(lights.mul(2.1)).mul(night));
+    insideReflection = insideReflection.add(night.mul(.064)).mul(drawing.mul(.8).oneMinus()).min(.19);
+  }
+  insideReflection = insideReflection.mul(fogAlpha.oneMinus());
   const insideAlpha = fogAlpha.add(insideReflection);
   const insideColor = fogCol.mul(fogAlpha).add(reflectedInside.mul(insideReflection)).div(max(insideAlpha, 0.001));
 
   // 정면에서는 객실이 비치고, 옆으로 갈수록 하늘 반사가 따뜻한 투과광을 덮는다.
-  const outsideReflection = fresnel.mul(0.70);
-  const transmitted = mix(0.22, 0.48, U.lamp).mul(outsideReflection.oneMinus());
-  const warm = rgb(0xffc27a).mul(U.lamp.mul(1.85).add(0.28));
+  // Reflect the horizon and cloud light without a second scene render.
+  const cloud = mx_noise_float(reflected.mul(vec3(4, 13, 4)).add(vec3(U.drift.mul(.004), 0, 0)));
+  const haze = smoothstep(-.2, .42, cloud).mul(U.cloud.mul(.45).add(.16)).mul(U.day);
+  const landscape = mix(U.horizon.mul(.16), sky.add(haze), smoothstep(-.14, .06, reflected.y));
+  const outsideReflection = fresnel.mul(.65).add(U.day.mul(.115)).add(U.rain.mul(.05));
+  // Keep the seat backs readable below the warm pool of light in the upper pane.
+  const height = smoothstep(.81,1.66,positionWorld.y);
+  const frameShade = smoothstep(1.78,2.01,positionWorld.y).oneMinus();
+  const lightPool = height.mul(frameShade);
+  const transmitted = mix(.105,lightPool.mul(.17).add(.095),U.lamp).mul(outsideReflection.oneMinus());
+  const warm = rgb(0xffb96f).mul(U.lamp.mul(1.16).add(.2));
   const outsideAlpha = transmitted.add(outsideReflection);
-  const outsideColor = warm.mul(transmitted).add(sky.mul(outsideReflection)).div(outsideAlpha);
+  const outsideColor = warm.mul(transmitted).add(landscape.mul(outsideReflection)).div(outsideAlpha);
   m.colorNode = inside.select(insideColor, outsideColor);
   // 밖에서 창으로 날아 들어올 때: 유리에 가까워질수록 따뜻한 판을 걷어, 유리를 지나는 순간 화면이 확 바뀌지 않게 한다
   const approach = smoothstep(0.3, 2.6, cameraPosition.distance(positionWorld));
   m.opacityNode = inside.select(insideAlpha, outsideAlpha.mul(approach));
-  m.mrtNode = mrt({ output, normal: vec4(0, 0, 0, 0) });
   return m;
 }
 

@@ -1,9 +1,9 @@
 // 역들이 함께 쓰는 것: 그림 불러오기, 먼 실루엣과 가까운 띠, 먼 구릉 고리, 선로의 먼 쪽을 덮는 판, 상자.
 import * as THREE from 'three/webgpu';
-import { float, max, mix, positionWorld, smoothstep, step, texture, uv, vec2, vec3 } from 'three/tsl';
+import { sin, float, max, mix, positionWorld, smoothstep, step, texture, uv, vec2, vec3 } from 'three/tsl';
 import { U } from '../../shaders/env';
-import { outdoorFog } from '../../shaders/sky';
-import { farTies, rgb } from '../../shaders/toon';
+import { hazeScale, outdoorFog } from '../../shaders/sky';
+import { rgb } from '../../shaders/toon';
 import { LOOP } from '../env';
 import { loadTexture, texUrl } from '../loader';
 
@@ -13,7 +13,15 @@ type N = THREE.Node<'vec3'>;
 /** src/scene/tex의 그림 여럿을 불러온다. 하나라도 실패하면 던진다. */
 export async function loadTextures(names: string[], owned: Set<THREE.Texture>) {
   // Wait for every request so late successes are owned before cleanup runs.
-  const results = await Promise.allSettled(names.map((name) => loadTexture(texUrl(name)!, true, owned)));
+  const results = await Promise.allSettled(names.map(async (name) => {
+    // Layers at different distances can share one GPU texture within this scene.
+    const url = texUrl(name)!;
+    for (const map of owned) if (map.userData.layerUrl === url && url) return map;
+    const color = !name.endsWith('-normal') && !name.endsWith('-arm');
+    const map = await loadTexture(url, color, owned);
+    map.userData.layerUrl = url;
+    return map;
+  }));
   return results.map((result) => {
     if (result.status === 'rejected') throw result.reason;
     return result.value;
@@ -42,7 +50,7 @@ export async function ridge(u: F, hy: F, heightM: number, lengthM: number, opts:
   };
   const D = layer(td);
   if (opts.light) {
-    m.colorNode = outdoorFog(mix(D.rgb.mul(opts.light), U.horizon, opts.haze * 0.5), opts.fog);
+    m.colorNode = outdoorFog(mix(D.rgb.mul(opts.light), U.horizon, hazeScale.mul(opts.haze * 0.5)), opts.fog);
     m.opacityNode = D.a;
     return m;
   }
@@ -52,19 +60,9 @@ export async function ridge(u: F, hy: F, heightM: number, lengthM: number, opts:
   const a = wD.add(wN);
   let col: N = D.rgb.mul(wD).add(Nt.rgb.mul(wN)).div(max(a, 0.001));
   col = mix(col, rgb(0x6a4a7a), U.dusk.mul(0.25));
-  m.colorNode = outdoorFog(mix(col, U.horizon, opts.haze * 0.5));
+  m.colorNode = outdoorFog(mix(col, U.horizon, hazeScale.mul(opts.haze * 0.5)));
   m.opacityNode = a;
   return m;
-}
-
-/** 선로의 먼 쪽을 침목색으로 덮는 판 (farTies). wood는 침목의 재질(색만 빌린다), y는 침목 윗면보다 조금 위 */
-export function farTrack(wood: THREE.MeshBasicNodeMaterial, width: number, y: number) {
-  const cover = new THREE.MeshBasicNodeMaterial();
-  cover.colorNode = wood.colorNode;
-  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(width, 3600).rotateX(-Math.PI / 2), farTies(cover));
-  mesh.position.y = y;
-  mesh.renderOrder = -1; // 창유리·비보다 먼저
-  return mesh;
 }
 
 /**
@@ -72,14 +70,18 @@ export function farTrack(wood: THREE.MeshBasicNodeMaterial, width: number, y: nu
  * vanish를 주면 앞뒤로 멀어질수록 그림이 낮아져 먼 구릉(반지름 1700m)에 닿기 전에 땅으로 잦아든다. 안 주면 구릉에 꽂힌 자리가 직각으로 끊겨 보인다.
  */
 export async function nearBands(root: THREE.Object3D, name: string, groundY: number, heightM: number, opts: {
-  light: N; owned: Set<THREE.Texture>; fog?: number; vanish?: boolean;
+  light: N; owned: Set<THREE.Texture>; fog?: number; vanish?: boolean; distance?: number;
 }) {
   const tall = opts.vanish ? max(smoothstep(500, 1550, positionWorld.z.abs()).oneMinus(), 0.001) : float(1);
-  const band = await ridge(positionWorld.z.add(U.offset).div(LOOP), positionWorld.y.sub(groundY).div(tall), heightM, LOOP,
+  const along = positionWorld.z.add(U.offset).div(LOOP);
+  // Keep the closer treeline irregular and periodic across the loop seam.
+  const phase = along.mul(Math.PI * 2);
+  const profile = opts.distance ? sin(phase.mul(13)).mul(.32).add(sin(phase.mul(31)).mul(.21)).add(.79) : float(1);
+  const band = await ridge(opts.distance ? along.add(.27) : along, positionWorld.y.sub(groundY).div(tall.mul(profile)), heightM, LOOP,
     { ...opts, day: name, haze: 0.2 });
   for (const side of [-1, 1]) {
     const strip = new THREE.Mesh(new THREE.PlaneGeometry(4000, heightM + 8), band);
-    strip.position.set(side * 260, groundY + (heightM + 8) / 2 - 1, 0);
+    strip.position.set(side * (opts.distance ?? 260), groundY + (heightM + 8) / 2 - 1, 0);
     strip.rotation.y = side * -Math.PI / 2;
     root.add(strip);
   }
@@ -96,7 +98,7 @@ export function hillRing(image: THREE.Texture, opts: { radius: number; groundY: 
   image.wrapT = THREE.ClampToEdgeWrapping; // 위아래로 되풀이하면 맨 윗줄에 땅 색이 번진다
   const sample = texture(image, vec2(uv().x.mul(copies), uv().y));
   const material = new THREE.MeshBasicNodeMaterial({ side: THREE.BackSide, alphaTest: 0.45 });
-  material.colorNode = outdoorFog(mix(sample.rgb.mul(opts.light), U.horizon, opts.haze), opts.fog);
+  material.colorNode = outdoorFog(mix(sample.rgb.mul(opts.light), U.horizon, hazeScale.mul(opts.haze)), opts.fog);
   material.opacityNode = sample.a;
   const ring = new THREE.Mesh(new THREE.CylinderGeometry(opts.radius, opts.radius, height, 144, 1, true), material);
   ring.position.y = opts.groundY + height / 2 - 1;

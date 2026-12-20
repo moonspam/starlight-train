@@ -28,6 +28,16 @@ export function cloudMoonlight(art: THREE.Node<'vec3'>) {
 export function cloudCards(images: THREE.Texture[], rainSites: readonly (readonly [number, number])[], orbit: THREE.Node<'vec4'>, stride: number) {
   const root = new THREE.Group();
   const drift = uniform(0), rise = uniform(0), stormLight = uniform(0);
+  const source = uniform(new THREE.Vector3());
+  const direction = uniform(new THREE.Vector3(1,0,0));
+  const strength = uniform(0);
+  // Evaluate after the cloud cards have been wrapped and turned into camera space.
+  const ray = positionWorld.sub(source);
+  const reach = dot(ray, direction);
+  const spread = reach.max(0).mul(.19).add(1.1);
+  const crossSection = ray.sub(direction.mul(reach)).length();
+  const spill = smoothstep(.08, 1, crossSection.div(spread)).oneMinus()
+    .mul(smoothstep(0, 8, reach)).mul(smoothstep(48, 128, reach).oneMinus()).mul(strength);
   const seed = THREE.MathUtils.seededRandom;
   seed(718);
   const batches = images.map(() => [] as number[][]);
@@ -90,7 +100,7 @@ export function cloudCards(images: THREE.Texture[], rainSites: readonly (readonl
     let color = mix(mix(night, daylight, U.day), dusk, U.dusk.mul(.73));
     color = mix(color.add(cloudMoonlight(sample.rgb)), U.horizon, U.rain.mul(.53));
     color = outdoorFog(color, .00014);
-    material.colorNode = color.add(rgb(0x95baff).mul(stormLight.mul(smoothstep(240, 25, length(positionWorld.sub(cameraPosition))))));
+    material.colorNode = color.add(sample.rgb.mul(rgb(0xffc27b)).mul(spill.mul(1.35))).add(rgb(0x95baff).mul(stormLight.mul(smoothstep(240, 25, length(positionWorld.sub(cameraPosition))))));
     material.opacityNode = sample.a;
     const mesh = new THREE.Mesh(geometry, material);
     mesh.frustumCulled = false;
@@ -99,7 +109,7 @@ export function cloudCards(images: THREE.Texture[], rainSites: readonly (readonl
   });
   quad.dispose();
   return {
-    root, drift, rise, stormLight,
+    root, drift, rise, stormLight, source, direction, strength,
     setQuality(quality: Quality) {
       const fraction = { high: 1, medium: .65, low: .45 }[quality];
       for (const { geometry, count } of cards) geometry.instanceCount = Math.ceil(count * fraction);

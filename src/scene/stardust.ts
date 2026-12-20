@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { cos, float, hash, instanceIndex, mix, mrt, output, sin, smoothstep, texture, time, uv, vec3, vec4 } from 'three/tsl';
+import { cos, float, hash, instanceIndex, mix, sin, smoothstep, texture, time, uv, vec3 } from 'three/tsl';
 import { rgb } from '../shaders/toon';
 import { U } from '../shaders/env';
 import type { Quality } from '../types';
@@ -15,6 +15,7 @@ interface StardustTextures {
 
 export interface Stardust {
   readonly group: THREE.Group;
+  readonly arrival: THREE.Sprite;
   setQuality(quality: Quality): void;
   dispose(): void;
 }
@@ -37,7 +38,7 @@ function createPlumeTrajectory(
 
   // 1. 소용돌이 및 부채꼴 방사 방향 (-1.0 ~ 1.0)
   const fanDir = hash(instanceId.add(31.3)).sub(0.5).mul(2.0);
-  const swirl = seed.mul(Math.PI * 2).add(age.mul(1.5));
+  const swirl = hash(instanceId.add(73)).mul(Math.PI * 2).add(age.mul(1.5));
 
   // 2. 부채꼴 확산: 굴뚝 직후는 극도로 좁고, 뒤로 가면서 pow(1.3)으로 서서히 넓어짐
   const spreadX = fanDir.mul(age.pow(1.3).mul(7.2 * spreadFactor))
@@ -47,13 +48,17 @@ function createPlumeTrajectory(
   // (1 - (1 - age)^3) * 3.4m + 완만한 부유 0.6m = 최대 고도 약 4.0m
   const easeRise = float(1.0).sub(float(1.0).sub(age).pow(3.0)).mul(3.4);
   const driftY = age.mul(0.6).add(sin(swirl).mul(age.mul(0.4)));
-  const streamY = easeRise.add(driftY);
+  const idle = U.rolling.oneMinus();
+  const streamY = easeRise.add(driftY).add(idle.mul(age).mul(5));
 
   // 4. 전후 진행: 굴뚝 직후(+z)에서 뒤쪽(-z)으로 가속
-  const streamZ = age.pow(1.35).mul(-48.0);
+  const streamZ = age.pow(1.35).mul(mix(-2.4, -48, U.rolling));
 
   // 5. 바람(U.wind) 및 미세 난류 (뒤쪽에서만 부드럽게 흔들림)
-  const windDrift = U.wind.mul(0.10).mul(age.pow(1.2));
+  // Shared curl follows the emitted particles, independent of their twinkle.
+  const curl = time.sub(age.mul(LIFE)).mul(1.54).add(age.mul(3.1));
+  const windDrift = U.wind.mul(.10).mul(age.pow(1.2))
+    .add(sin(curl).mul(.53).mul(U.rolling));
   const turb = vec3(
     sin(age.mul(5.5).add(seed.mul(31.7))).mul(0.4).add(windDrift),
     sin(age.mul(4.2).add(seed.mul(23.3))).mul(0.3),
@@ -61,8 +66,8 @@ function createPlumeTrajectory(
   ).mul(age.pow(1.2).mul(jitter));
 
   const p = vec3(origin.x, origin.y, origin.z).add(vec3(
-    spreadX,
-    streamY,
+    spreadX.mul(mix(.58, 1, U.rolling)).add(idle.mul(age).mul(swirl.mul(3).sin())),
+    streamY.add(cos(curl).mul(age).mul(.48)),
     streamZ,
   )).add(turb);
 
@@ -101,7 +106,8 @@ export function createStardust(origin: THREE.Vector3, tex: StardustTextures, pul
   const materials: THREE.SpriteNodeMaterial[] = [];
 
   // 주간 시인성 보정 (U.day: 0 밤 ~ 1 낮)
-  const dayBright = mix(float(2.4), float(4.0), U.day).mul(pulse);
+  const settle = smoothstep(0, .4, U.arrivalAge).mul(smoothstep(1.7, 3.5, U.arrivalAge).oneMinus());
+  const dayBright = mix(float(1.45), float(1.38), U.day).mul(mix(.46, 1, U.rolling)).mul(settle.mul(.56).oneMinus()).mul(U.veil.mul(.65).oneMinus()).mul(pulse);
 
   // ─────────────────────────────────────────────────────────────
   // 1. 큰 부드러운 빛 (glow-soft.png): 굴뚝 코어 및 중심부 아우라 (150개)
@@ -129,11 +135,10 @@ export function createStardust(origin: THREE.Vector3, tex: StardustTextures, pul
     const col = createParticleColor(seed, age);
 
     // 굴뚝 직후 밝기 코어 부스트
-    const jetCore = smoothstep(0.18, 0.0, age).mul(1.5).add(1.0);
+    const jetCore = smoothstep(0, .18, age).oneMinus().mul(1.5).add(1.0);
 
     // Keep the daylight jet legible as separate sparkles.
-    m.colorNode = col.mul(texAlpha).mul(fade).mul(jetCore).mul(mix(2.4 * 0.32, 0.08, U.day)).mul(pulse);
-    m.mrtNode = mrt({ output, normal: vec4(0, 0, 0, 0) });
+    m.colorNode = col.mul(texAlpha).mul(fade).mul(jetCore).mul(mix(.13, .035, U.day).mul(mix(.45, 1, U.rolling))).mul(pulse);
 
     const s = new THREE.Sprite(m);
     s.count = 150;
@@ -166,20 +171,21 @@ export function createStardust(origin: THREE.Vector3, tex: StardustTextures, pul
     const tw = sin(time.mul(twRate).add(twPhase)).mul(0.5).add(0.5).pow(2.8);
 
     // 밝기: 최소 0.05 ~ 최대 2.2
-    const twBright = tw.mul(2.15).add(0.05);
+    const afterglow = sin(time.mul(twRate).add(twPhase).sub(.76)).mul(.5).add(.5).pow(3);
+    const twBright = tw.mul(1.78).add(afterglow.mul(.32)).add(.05);
     const twSize = tw.pow(1.2).mul(0.45).add(0.75); // 반짝일 때 20~30% 펄스
 
-    // 크기 분류: 일반 별(95%) 0.32~0.58 / 영웅 별(5% 미만) 1.1~1.5 (정사각 1:1)
+    // 크기 분류: 일반 별(95%) 0.32~0.58 / 영웅 별(5% 미만) .8~1.12 (정사각 1:1)
     const isHero = hash(seed.add(88.3)).greaterThan(0.95);
     const normalSize = hash(seed.add(5.9)).mul(0.26).add(0.32);
-    const heroSize = hash(seed.add(5.9)).mul(0.40).add(1.10);
+    const heroSize = hash(seed.add(5.9)).mul(.32).add(.8);
     const baseSize = isHero.select(heroSize, normalSize);
 
     // 뒤로 갈수록 작아져 밤하늘 별로 분해 소멸 (sizeDecay: 1.0 -> 0.45)
     const sizeDecay = float(1.0).sub(age.mul(0.55));
 
     // 단일 float 스케일로 정사각 1:1 비율 완벽 보장 (비대칭 늘어남 원천 방지)
-    const nearChimney = smoothstep(0.12, 0.0, age).mul(U.day);
+    const nearChimney = smoothstep(0, .12, age).oneMinus().mul(U.day);
     m.scaleNode = baseSize.mul(twSize).mul(sizeDecay).mul(mix(1, 0.55, nearChimney));
 
     const texAlpha = texture(tex.star, uv()).r;
@@ -188,10 +194,9 @@ export function createStardust(origin: THREE.Vector3, tex: StardustTextures, pul
     const col = createParticleColor(seed, age);
 
     // 굴뚝 근처 집중도 부스트
-    const jetCore = smoothstep(0.18, 0.0, age).mul(1.6).add(1.0);
+    const jetCore = smoothstep(0, .18, age).oneMinus().mul(1.6).add(1.0);
 
     m.colorNode = col.mul(texAlpha).mul(twBright).mul(fade).mul(jetCore).mul(dayBright).mul(2.9).mul(mix(1, 0.28, nearChimney));
-    m.mrtNode = mrt({ output, normal: vec4(0, 0, 0, 0) });
 
     const s = new THREE.Sprite(m);
     s.count = 550;
@@ -229,11 +234,10 @@ export function createStardust(origin: THREE.Vector3, tex: StardustTextures, pul
     const fade = smoothstep(0.0, 0.010, age).mul(float(1.0).sub(age).pow(1.15));
     const col = createParticleColor(seed, age);
 
-    const jetCore = smoothstep(0.20, 0.0, age).mul(1.8).add(1.0);
+    const jetCore = smoothstep(0, .20, age).oneMinus().mul(1.8).add(1.0);
 
-    const nearChimney = smoothstep(0.12, 0.0, age).mul(U.day);
+    const nearChimney = smoothstep(0, .12, age).oneMinus().mul(U.day);
     m.colorNode = col.mul(texAlpha).mul(twBright).mul(fade).mul(jetCore).mul(dayBright).mul(2.4).mul(mix(1, 0.4, nearChimney));
-    m.mrtNode = mrt({ output, normal: vec4(0, 0, 0, 0) });
 
     const s = new THREE.Sprite(m);
     s.count = 1200;
@@ -241,15 +245,41 @@ export function createStardust(origin: THREE.Vector3, tex: StardustTextures, pul
     group.add(s);
   }
 
+  // A single fan of gold stars on the stop cue. No opaque smoke.
+  const burst = new THREE.SpriteNodeMaterial({
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+  });
+  const id = float(instanceIndex);
+  const seed = hash(id.add(93));
+  const angle = hash(id.add(42)).mul(2 * Math.PI);
+  const life = U.arrivalAge.sub(seed.mul(.48)).div(3.4).clamp(0, 1);
+  // At dusk a pair of winding gold streams opens into the arrival fan.
+  const turn = life.mul(5.4).add(seed.mul(.41)).add(id.mod(2).mul(Math.PI));
+  const spiral = U.dusk.mul(U.rain.oneMinus()).mul(smoothstep(.22,.65,life).oneMinus());
+  const bearing = mix(angle,turn,spiral);
+  const radius = life.mul(5).negate().exp().oneMinus().mul(hash(id.add(57)).mul(2.7).add(1.45));
+  const lift = life.mul(hash(id.add(113)).mul(9).add(5)).sub(life.pow(2).mul(4));
+  burst.positionNode = vec3(origin.x, origin.y, origin.z).add(vec3(
+    cos(bearing).mul(radius).add(U.wind.mul(.06).mul(life)),
+    lift, sin(bearing).mul(radius).sub(life)));
+  burst.scaleNode = seed.mul(.43).add(.33).mul(life.mul(.56).oneMinus());
+  const envelope = smoothstep(0, .09, life).mul(life.oneMinus().pow(1.5));
+  burst.colorNode = mix(rgb(0xff810e), rgb(0xffce56), seed).mul(4.8);
+  burst.opacityNode = texture(tex.star, uv()).r.add(texture(tex.glow, uv()).r.mul(.095)).mul(envelope);
+  const fan = new THREE.Sprite(burst);
+  materials.push(burst);
+  group.add(fan);
+
   group.traverse((o) => {
     o.frustumCulled = false;
     o.layers.set(SPRITE_LAYER);
   });
 
   const self: Stardust = {
-    group,
+    group, arrival: fan,
     setQuality(quality: Quality) {
       const fraction = { high: 1, medium: 0.65, low: 0.4 }[quality];
+      fan.count = Math.round(72 * fraction);
       sprites[0].count = Math.round(150 * fraction);
       sprites[1].count = Math.floor(550 * fraction);
       sprites[2].count = Math.round(1200 * fraction);

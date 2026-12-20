@@ -1,6 +1,7 @@
 // 친구 객실 연결. 친구와 탈 때만 쓴다: main.ts가 이 파일을 dynamic import로 불러와서, 혼자 탈 때는 연결 라이브러리가 내려오지 않는다.
 import { joinRoom } from 'trystero';
 import type { Rider, Sky, Stroke } from '../types';
+import { chatLimit, deliveryTracker, type Delivery } from './chat';
 import { CHAT_MAX, clean } from './filter';
 import { NAME_MAX, numbered, readRider, seated, SEATS, settle } from './riders';
 import { packPen, readPen, type Pen } from './stroke';
@@ -12,7 +13,7 @@ const APP = 'starlight-train-7q2m9x';
 type RoomEvents = {
   /** 함께 탄 사람이 바뀌었다 (나 포함, 자리 순). */
   riders(list: Rider[], self: string): void;
-  chat(from: Rider, text: string, mine: boolean): void;
+  chat(from: Rider, text: string, mine: boolean, delivery?: Delivery): void;
   /** 친구의 창 그림: 빈 획은 그리기 시작, 아니면 다 그린 획. right는 오른쪽 큰 창인가. */
   pen(from: string, stroke: Stroke, right: boolean): void;
   /** 자리 바꾸기: 받은 요청 카드를 띄우거나(이름) 거둔다(null). */
@@ -39,9 +40,13 @@ export async function enterRoom(code: string, who: { name: string; look: number 
   // 사람마다 자기 칸에만 쓸 수 있다. 남의 칸은 받을 때 모양을 확인한다 (바깥 입력)
   const state = room.makeUserState('rider', mine, { maxBytes: 320, validate: (next) => readRider('', next) !== undefined });
   const chat = room.makeAction<string>('chat');
+  const receipts = room.makeAction<string>('chat-ack');
+  const deliveries = deliveryTracker();
   const drawn = room.makeAction<Pen>('pen');
   const swapping = room.makeAction<SwapNote>('swap');
   let riders: Rider[] = [];
+  let left = false;
+  const incoming = new Map<string, ReturnType<typeof chatLimit>>();
   // 막 자리를 바꾼 상대: 상대가 옮겼다는 소식이 올 때까지 그 사람이 이미 내 옛자리(to)에 있는 것으로 본다.
   // 그러지 않으면 잠깐 한 자리에 둘이 겹쳐 보여, 자리 다툼 규칙이 한쪽을 다른 자리로 밀어낸다
   let trade: { id: string; from: number; to: number; since: number; back: Omit<Rider, 'id'> } | undefined;
@@ -49,7 +54,7 @@ export async function enterRoom(code: string, who: { name: string; look: number 
   let unheard = true, entered = 0; // 같은 이름의 친구를 아직 못 보았다, 내가 자리를 고른 시각
 
   /** 내 상태를 모두에게 (빈 칸은 빼고, 같은 값이어도 새로 보낸다). */
-  const share = () => void state.set(JSON.parse(JSON.stringify(mine)) as typeof mine).catch(() => undefined);
+  const share = () => !left && void state.set(JSON.parse(JSON.stringify(mine)) as typeof mine).catch(() => undefined);
   const swap = createSwap(self, {
     riders: () => riders,
     send: (to, note) => void swapping.send(note, { target: to }).catch(() => undefined),
@@ -74,6 +79,7 @@ export async function enterRoom(code: string, who: { name: string; look: number 
   });
 
   function sync() {
+    if (left) return;
     const present = room.getUsers();
     const others = Object.entries(state.getAll() as Record<string, unknown>)
       .filter(([id]) => id !== self && id in present)
@@ -105,6 +111,7 @@ export async function enterRoom(code: string, who: { name: string; look: number 
       }
     }
     riders = numbered([...others, me()]).sort((a, b) => a.seat - b.seat || (a.id < b.id ? -1 : 1));
+    for (const id of incoming.keys()) if (!riders.some(r => r.id === id)) incoming.delete(id);
     on.riders(riders, self);
   }
 
@@ -118,10 +125,22 @@ export async function enterRoom(code: string, who: { name: string; look: number 
   room.onUserLeave(sync);
   room.onError((error) => on.error(error.code));
   chat.onReceive(({ byteLength }) => byteLength <= 4096); // CHAT_MAX자가 가장 클 때도 들어온다 (filter.test.ts)
-  chat.onMessage((text, { userId }) => {
+  receipts.onReceive(({ byteLength }) => byteLength <= 64);
+  receipts.onMessage((id, { userId }) => {
+    if (typeof id === 'string') deliveries.confirm(id, userId);
+  });
+  chat.onMessage((text, { userId, peerId, metadata }) => {
     const from = riders.find((rider) => rider.id === userId);
+    if (left || !from || userId === self) return;
+    const allow = incoming.get(userId) ?? chatLimit();
+    incoming.set(userId, allow);
+    if (!allow()) return;
     const line = typeof text === 'string' ? clean(text, CHAT_MAX) : '';
-    if (from && line) on.chat(from, line, false);
+    if (!line) return;
+    on.chat(from, line, false);
+    if (typeof metadata === 'string' && /^[a-f0-9-]{36}$/.test(metadata)) {
+      void receipts.send(metadata, { target: peerId }).catch(() => undefined);
+    }
   });
   swapping.onReceive(({ byteLength }) => byteLength <= 256);
   swapping.onMessage((value, { userId }) => {
@@ -141,6 +160,7 @@ export async function enterRoom(code: string, who: { name: string; look: number 
   });
   sync();
   setTimeout(() => {
+    if (left) return;
     seating = true;
     entered = Date.now();
     // 지금 자리가 비어 있을 때만 그 자리를 고른다. 자리 다툼은 각자 기기의 시계로 가리므로,
@@ -152,12 +172,27 @@ export async function enterRoom(code: string, who: { name: string; look: number 
   }, 1500);
 
   return {
-    say(text: string) {
+    async say(text: string) {
       const line = clean(text, CHAT_MAX);
       const me = riders.find((rider) => rider.id === self);
-      if (!line || !me) return;
-      void chat.send(line).catch(() => undefined);
-      on.chat(me, line, true);
+      // 연결이 닫힌 직후에는 명단 갱신보다 먼저 send가 성공으로 끝날 수 있다.
+      if (left || !line || !me || riders.length < 2 || navigator.onLine === false) {
+        throw new Error('No chat recipient');
+      }
+      const reachable = Object.values(room.getPeers()).some(peer =>
+        peer.userId !== self && riders.some(r => r.id === peer.userId) &&
+        (!peer.direct || peer.connection?.connectionState === 'connected'));
+      if (!reachable) throw new Error('Chat disconnected');
+      const id = crypto.randomUUID();
+      const target = riders.filter(r => r.id !== self).map(r => r.id);
+      const delivery = deliveries.begin(id, target);
+      try {
+        await chat.send(line, { metadata: id, target });
+      } catch (error) {
+        deliveries.remove(id);
+        throw error;
+      }
+      if (!left) on.chat(me, line, true, delivery);
     },
     /** 빈자리로 옮겨 앉는다. 누가 앉아 있으면 아무 일도 없다. */
     sit(seat: number) {
@@ -185,6 +220,8 @@ export async function enterRoom(code: string, who: { name: string; look: number 
       void drawn.send(packPen(stroke, right)).catch(() => undefined);
     },
     leave() {
+      left = true;
+      deliveries.clear();
       document.removeEventListener('visibilitychange', awayChanged);
       swap.stop();
       return room.leave();

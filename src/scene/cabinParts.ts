@@ -1,8 +1,8 @@
 // 객실의 부품: 객실의 상태를 쥐지 않는 도우미들 (모양 만들기, 외곽선, 햇빛 줄기·먼지·빗줄기, 별자리 한 칸).
 import * as THREE from 'three/webgpu';
 import {
-  abs, cos, float, hash, instanceIndex, instancedBufferAttribute, length, mix, mrt, mx_noise_float, output, positionLocal, positionWorld, sin, smoothstep,
-  time, uniform, uv, vec2, vec3, vec4,
+  abs, cos, float, hash, instanceIndex, instancedBufferAttribute, length, mix, mx_noise_float, positionWorld, sin, smoothstep,
+  time, uniform, uv, vec2, vec3,
 } from 'three/tsl';
 import { U } from '../shaders/env';
 import { rgb, sunAmount, sunPatch } from '../shaders/toon';
@@ -35,27 +35,29 @@ export function meshesOf(root: THREE.Object3D) {
 }
 
 
-/** 낮 햇빛 줄기 (high): 부스 큰 창 모양 그대로 해 반대 방향으로 늘인 가산 기둥 */
+/** Thin cross sections soften the shaft without exposing the faces of a box. */
 export function sunBeams() {
-  const g = new THREE.Group();
-  const geo = new THREE.BoxGeometry(1, 1, 1).translate(0.5, 0.5, 0.5);
+  const group = new THREE.Group();
+  const geo = new THREE.PlaneGeometry(1, 1);
+  const slices = 10;
   for (const side of [-1, 1]) {
     const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
-    const p = positionLocal;
-    const start = vec3(side * 1.46, float(0.8).add(p.y.mul(1.13)), float(-0.82).add(p.x.mul(1.64)));
-    m.positionNode = start.sub(U.sunDir.mul(p.z.mul(3.4)));
-    const vis = smoothstep(0.03, 0.15, U.sunDir.x.mul(side)).mul(smoothstep(0.02, 0.1, U.sunDir.y)).mul(sunAmount());
-    const edge = smoothstep(0, 0.2, p.x).mul(smoothstep(1, 0.8, p.x)).mul(smoothstep(0, 0.2, p.y)).mul(smoothstep(1, 0.8, p.y));
-    const drift = mx_noise_float(positionWorld.mul(1.3).add(vec3(0, time.mul(0.08), 0))).mul(0.35).add(0.65);
-    m.colorNode = vec3(1.0, 0.86, 0.6).mul(float(1).sub(p.z).pow(1.6)).mul(edge).mul(drift).mul(vis).mul(0.15);
-    m.mrtNode = mrt({ output, normal: vec4(0, 0, 0, 0) });
+    const depth = float(instanceIndex).add(.5).div(slices);
+    const start = vec3(side * 1.46, uv().y.mul(1.13).add(.8), uv().x.mul(1.64).sub(.82));
+    m.positionNode = start.sub(U.sunDir.mul(depth.mul(2.78)));
+    const vis = smoothstep(.08, .27, U.sunDir.x.mul(side)).mul(smoothstep(.02, .1, U.sunDir.y)).mul(sunAmount()).mul(U.tunnel.oneMinus());
+    const border = uv().sub(.5).abs();
+    const edge = smoothstep(.21, .5, border.x).oneMinus().mul(smoothstep(.21, .5, border.y).oneMinus());
+    const drift = mx_noise_float(positionWorld.mul(1.3).add(vec3(0, time.mul(.08), 0))).mul(.3).add(.7);
+    m.colorNode = vec3(1, .85, .59).mul(drift).mul(vis).mul(edge).mul(depth.oneMinus().pow(1.6)).mul(.12 / slices);
     const mesh = new THREE.Mesh(geo, m);
+    mesh.count = slices;
     mesh.frustumCulled = false;
     mesh.layers.set(SPRITE_LAYER);
     mesh.renderOrder = 6;
-    g.add(mesh);
+    group.add(mesh);
   }
-  return g;
+  return group;
 }
 
 /** 햇빛 속 먼지 (high): 부스 안을 천천히 떠다니다 햇빛 자국 안에 들어오면 반짝인다 */
@@ -70,8 +72,7 @@ export function dust(count: number) {
   m.scaleNode = h(7).mul(0.006).add(0.004);
   const q = uv().sub(0.5);
   const tw = sin(time.mul(h(8).mul(3).add(1)).add(h(9).mul(40))).mul(0.4).add(0.6);
-  m.colorNode = vec3(1.0, 0.92, 0.75).mul(smoothstep(0.5, 0.0, length(q))).mul(sunPatch(P)).mul(sunAmount()).mul(tw).mul(1.6);
-  m.mrtNode = mrt({ output, normal: vec4(0, 0, 0, 0) });
+  m.colorNode = vec3(1.0, 0.92, 0.75).mul(smoothstep(0.5, 0.0, length(q))).mul(sunPatch(P)).mul(sunAmount()).mul(U.tunnel.oneMinus()).mul(tw).mul(1.6);
   const s = new THREE.Sprite(m);
   s.count = count;
   s.frustumCulled = false;
@@ -94,8 +95,7 @@ export function rainStreaks(count: number, snow: THREE.UniformNode<'float', numb
   const q = uv().sub(0.5);
   const streak = smoothstep(0.5, 0.0, abs(q.x).mul(2)).mul(smoothstep(0.5, 0.1, abs(q.y)));
   const flake = smoothstep(0.5, 0.17, length(q));
-  m.colorNode = mix(vec3(0.7, 0.8, 1.0).mul(streak).mul(0.55), vec3(0.88, 0.94, 1).mul(flake), snow).mul(U.rain);
-  m.mrtNode = mrt({ output, normal: vec4(0, 0, 0, 0) });
+  m.colorNode = mix(vec3(0.7, 0.8, 1.0).mul(streak).mul(0.55), vec3(0.88, 0.94, 1).mul(flake), snow).mul(U.rain).mul(U.tunnel.oneMinus());
   const s = new THREE.Sprite(m);
   s.count = count;
   s.frustumCulled = false;
@@ -104,8 +104,7 @@ export function rainStreaks(count: number, snow: THREE.UniformNode<'float', numb
 }
 
 /**
- * 스프라이트·선·창유리(mrtNode를 쓰는 투명 재질)는 레이어 1에만 둔다.
- * three r187에서 mrtNode 재질은 MRT 없는 패스(수면 반사, main의 compileAsync)에서 빈 출력 구조체 셰이더 오류가 난다.
+ * 스프라이트·선·창유리는 레이어 1에만 둔다.
  * - 수면 반사: stations/mirrorLake.ts가 반사 가상 카메라를 레이어 0으로 고정
  * - 미리 컴파일: post.ts가 생성 직후 레이어 1을 켜고 한 프레임 그린 뒤 다시 끈다.
  *   그래서 compileAsync는 이 재질들을 건너뛰고, 본 카메라는 첫 update에서 레이어 1을 켠다.
@@ -142,14 +141,12 @@ export function makeSlot(): Slot {
     smoothstep(0.04, 0.0, abs(q.y)).mul(smoothstep(0.5, 0.0, abs(q.x))));
   const tw = sin(time.mul(4).add(hash(float(instanceIndex)).mul(30))).mul(0.15).add(0.85);
   m.colorNode = rgb(0xfff0c0).mul(core.add(cross.mul(0.7))).mul(opacity).mul(tw).mul(5);
-  m.mrtNode = mrt({ output, normal: vec4(0, 0, 0, 0) });
   const stars = new THREE.Sprite(m);
   stars.count = 0;
   stars.frustumCulled = false;
   stars.layers.set(SPRITE_LAYER);
   const lm = new THREE.LineBasicNodeMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
   lm.colorNode = rgb(0xffd890).mul(opacity).mul(2.2);
-  lm.mrtNode = mrt({ output, normal: vec4(0, 0, 0, 0) });
   const lg = new THREE.BufferGeometry();
   lg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(MAX_STARS * 3), 3).setUsage(THREE.DynamicDrawUsage));
   lg.setIndex(new THREE.BufferAttribute(new Uint16Array(MAX_STARS * 4), 1));

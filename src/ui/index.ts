@@ -17,7 +17,7 @@ export const stationNames: Record<StationId, string> = {
   mirrorLake: '거울호수역',
   frostForest: '서리숲역',
   cloudSea: '구름바다역',
-  flowerGarden: '꽃정원역',
+  flowerGarden: '벚꽃정원역',
 };
 
 const NAME_KEY = 'starlight-name-typed'; // 직접 쓴 이름
@@ -48,7 +48,7 @@ export function createHud(handlers: HudHandlers, invited: boolean, ena = false):
       ${ena ? `<p class="train-notice">${ENA_NOTICE}</p>` : ''}
       <div class="train-ticket">
         <div class="train-ticket-face">
-          <p class="train-ticket-kind">승차권</p>
+          <p class="train-ticket-kind">STARLIGHT EXPRESS</p>
           <h1>별빛 열차</h1>
           <p class="train-ticket-to">목적지 <b class="train-destination"></b></p>
         </div>
@@ -56,7 +56,7 @@ export function createHud(handlers: HudHandlers, invited: boolean, ena = false):
           <div class="train-passenger">
             <div class="train-name">
               <label for="train-name">승객 이름</label>
-              ${enaRide ? '' : '<button type="button">이름 다시 추천</button>'}
+              ${enaRide ? '' : `<button type="button">${icon('M20 10a8 8 0 1 0-1 6M20 4v6h-6')}다시 추천</button>`}
               <input id="train-name" type="text" name="name" required maxlength="${NAME_MAX}" autocomplete="nickname" enterkeyhint="done">
             </div>
             <fieldset class="train-choice">
@@ -75,7 +75,7 @@ export function createHud(handlers: HudHandlers, invited: boolean, ena = false):
             </div>
             <div class="train-ticket-actions">
               <button type="button" class="train-ticket-mute" aria-label="음소거" aria-pressed="false"></button>
-              <button type="submit" class="train-board" disabled>탑승하기</button>
+              <button type="submit" class="train-board" disabled>탑승하기${icon('M4 12h16m-6-6 6 6-6 6')}</button>
             </div>
           </div>
         </form>
@@ -99,7 +99,7 @@ export function createHud(handlers: HudHandlers, invited: boolean, ena = false):
       <button type="button">${icon('M7 4h10a3 3 0 0 1 3 3v7a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3zM4 11h16M8.5 17L7 20M15.5 17l1.5 3M8.5 14v.01M15.5 14v.01')}밖에서 보기</button>
       <button type="button">${icon('M3 9h18M3 20h18M6 9v11M10 9v11M14 9v11M18 9v11M12 3v2.5')}테라스</button>
       <button type="button">${icon('M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17zM12 7.5V12l3 2')}멍 모드</button>
-      <button type="button" class="train-back">돌아가기</button>
+      <button type="button" class="train-back">${icon('M20 12H4m6-6-6 6 6 6')}돌아가기</button>
       <button type="button" class="train-shutter" aria-label="사진 찍기"></button>
     </nav>
     <div class="train-sound" hidden>
@@ -239,7 +239,7 @@ const room = createRoomUi(root, { invite: handlers.onInvite, fresh: handlers.onN
     waitForBoard() {
       return new Promise((resolve) => {
         progress.value = 1;
-        percentage.textContent = '완료';
+        status.hidden = true;
         loading.dataset.ready = ''; // hud.css: 뒤를 가리던 막을 걷어 달리는 열차를 비춘다
         board.disabled = false;
         if (!loading.contains(document.activeElement)) board.focus(); // 키보드로는 바로 Enter. 소리를 고르던 중이면 초점을 뺏지 않는다
@@ -306,6 +306,7 @@ const room = createRoomUi(root, { invite: handlers.onInvite, fresh: handlers.onN
       const error = document.createElement('p');
       error.className = 'train-loading-error';
       error.setAttribute('role', 'alert');
+      status.hidden = false;
       status.replaceChildren(error);
       error.textContent = message;
       board.textContent = '다시 시도';

@@ -34,6 +34,7 @@ export interface Horizontal {
 export interface WorldState {
   now: Date;                 // 실제 시각 (URL 덮어쓰기 시 덮어쓴 시각)
   station: StationId;        // 운행 시간표(UTC)상 지금 역. 역마다 7분, 5개 역 한 바퀴 35분
+  arrivalSeconds?: number;
   progress: number;          // 지금 역 구간 진행률 0..1
   nextStation: StationId;    // 다음 역 (main.ts가 미리 load한다)
   transition: number;        // 역 사이 '구름 속 통과' 강도 0..1. 구간 끝 20초 동안 0→1, 다음 구간 처음 20초 동안 1→0. 1 근처에서 역을 교체한다
@@ -100,6 +101,7 @@ export interface Cabin {
   /** 내가 큰 창에 획을 시작할 때(빈 목록)와 끝낼 때(그 획) 부를 함수를 정한다. 친구에게 보내는 데 쓴다. right는 오른쪽(부스 B) 큰 창인가. */
   onPen(listener: (stroke: Stroke, right: boolean) => void): void;
   /** 고양이 차장이 내 자리 앞에서 검표 도장을 찍을 때 부를 함수를 정한다. */
+  onWatch(listener: () => void): void;
   onStamp(listener: () => void): void;
   /**
    * 친구의 같은 소식을 받는다 (값은 이미 확인된 것). 획은 내 창에도 그려지고,
@@ -127,7 +129,7 @@ export interface Sound {
   /** 탑승하기 탭 처리 중(사용자 입력 안)에 동기로 호출해야 한다. 음소거(systems/sound의 muted)로 타면 소리 없이 시작한다. */
   start(): void;
   /** where: 듣는 자리 (기본 객실). 밖에 나가면 바깥 소리가 열리고 커진다 */
-  update(state: WorldState, dt: number, where?: 'cabin' | 'terrace' | 'outside'): void;
+  update(state: WorldState, dt: number, where?: 'cabin' | 'terrace' | 'outside', tunnelCover?: number): void;
 }
 
 /** 화면 UI (impl). DOM 오버레이만 다룬다. 캔버스 입력은 건드리지 않는다. */
@@ -138,7 +140,7 @@ export interface HudHandlers {
   onAmbient(): void;  // 멍 모드 버튼 (seat ↔ ambient)
   onInvite(): void;   // 친구 초대 버튼: 방을 만들고(이미 있으면 그 방) 초대 주소를 복사·공유한다
   onNewRoom(): void;  // 새 객실 열기: 나만 지금 객실에서 나와 새 객실로 옮기고, 새 초대 주소를 복사·공유한다
-  onSay(text: string): void;  // 대화 한 줄 보내기
+  onSay(text: string): void | Promise<void>;  // 대화 한 줄 보내기
   onSeat(seat: number): void; // 좌석표에서 자리를 골랐다: 빈자리면 옮겨 앉고 (혼자일 때도), 친구 자리면 바꾸자고 청한다
   onSwap(yes: boolean): void; // 자리 바꾸기 카드에 답했다
   onShutter(): void;  // 셔터 버튼 (exterior·terrace에서 보임)
@@ -164,7 +166,7 @@ export interface Hud {
   /** 자리 바꾸기 카드 (좌석 시점에서만 보인다). null이면 거둔다. ms는 답을 기다리는 시간. */
   showSwap(from: string | null, ms?: number): void;
   /** 친구 객실: 대화 한 줄을 화면에 더한다. name과 text는 바깥에서 온 글이라 글자 그대로만 보인다. from(친구 id)이 있으면 그 친구의 색으로 이름을 쓴다. */
-  addChat(name: string, text: string, mine: boolean, from?: string): void;
+  addChat(name: string, text: string, mine: boolean, from?: string, delivery?: import('./net/chat').Delivery): void;
   /** 잠깐 보이는 안내 한 줄 (초대 주소 복사, 연결 문제 등). ms 뒤에 사라진다 (기본 6초). */
   note(text: string, ms?: number): void;
   /** 검표 도장: 작은 승차권에 발자국 도장이 찍혔다가 사라진다 (좌석 시점에서만 보인다). */

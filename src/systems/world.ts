@@ -92,6 +92,12 @@ export function toRadians({ azimuth, altitude }: Horizontal): Horizontal {
   return { azimuth: azimuth * Math.PI / 180, altitude: altitude * Math.PI / 180 };
 }
 
+export function arrivalSeconds(ms: number) {
+  const elapsed = ((ms % SEGMENT) + SEGMENT) % SEGMENT;
+  const until = SEGMENT / 2 - 6000 - elapsed;
+  return Math.ceil((until < -12000 ? until + SEGMENT : Math.max(0, until)) / 1000);
+}
+
 export function routeAt(now: Date, overrides: { station?: StationId; progress?: number; transition?: number }) {
   const segment = SEGMENT;
   const cycle = segment * STATIONS.length;
@@ -193,6 +199,7 @@ export function createWorld(): World {
         now: date,
         [weatherLocation]: conditions.locationLabel,
         ...routeAt(new Date(now.getTime() + shift), overrides),
+        arrivalSeconds: overrides.progress === undefined ? arrivalSeconds(now.getTime() + shift) : undefined,
         sun: toRadians(getPosition(date, latitude, longitude)),
         moon: { ...toRadians(getMoonPosition(date, latitude, longitude)), phase, illumination: fraction },
         weather: overrides.weather ?? conditions.weather,

@@ -55,3 +55,30 @@ it('plays only one chat chime for a burst of incoming messages', async () => {
   });
   expect(played).toEqual([0, 0.35, 0.71]);
 });
+
+it('fades wheel echoes and rain with the same portal cover, then restores open air', async () => {
+  const { tunnelAudio } = await import('./sound');
+  const node = () => ({
+    connect: vi.fn((target: unknown) => target),
+    gain: { value: 1, setTargetAtTime: vi.fn() },
+    delayTime: {}, frequency: {}, Q: {}, pan: {},
+  });
+  const wheels = node(), ambient = node();
+  const context = {
+    createGain: vi.fn(node), createDelay: node, createStereoPanner: node, createBiquadFilter: node,
+  };
+  const fx = tunnelAudio(context as unknown as BaseAudioContext, wheels as unknown as AudioNode, ambient as unknown as AudioNode);
+  const send = context.createGain.mock.results[0].value.gain;
+  expect(send.value).toBe(0);
+  fx.update(1, 'cabin', 3);
+  expect(fx.weather.gain.setTargetAtTime).toHaveBeenLastCalledWith(expect.closeTo(.1), 3, expect.any(Number));
+  const cabin = send.setTargetAtTime.mock.lastCall[0];
+  expect(cabin).toBeGreaterThan(0);
+  fx.update(1, 'cabin', 4);
+  expect(send.setTargetAtTime).toHaveBeenCalledTimes(1);
+  fx.update(1, 'terrace', 5);
+  expect(send.setTargetAtTime.mock.lastCall[0]).toBeGreaterThan(cabin);
+  fx.update(0, 'terrace', 9);
+  expect(send.setTargetAtTime).toHaveBeenLastCalledWith(0, 9, expect.any(Number));
+  expect(fx.weather.gain.setTargetAtTime).toHaveBeenLastCalledWith(1, 9, expect.any(Number));
+});

@@ -4,7 +4,7 @@ import type { WorldState } from '../../types';
 
 test('flower garden fits the scheduled stop, changes density and releases its textures', async () => {
   vi.stubGlobal('location', { search: '' });
-  const textures = Array.from({ length: 8 }, () => new Texture({ width: 2048, height: 819 } as HTMLImageElement));
+  const textures = Array.from({ length: 11 }, () => new Texture({ width: 2048, height: 819 } as HTMLImageElement));
   const disposal = textures.map(map => vi.spyOn(map, 'dispose'));
   const loader = vi.spyOn(TextureLoader.prototype, 'loadAsync');
   for (const map of textures) loader.mockResolvedValueOnce(map);

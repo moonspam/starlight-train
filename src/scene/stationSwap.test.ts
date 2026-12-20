@@ -7,6 +7,7 @@ type Fake = StationScene & { id: StationId; finish(error?: Error): void; dispose
 function setup(first: StationId) {
   const made: Fake[] = [];
   const stage: unknown[] = [];
+  const compile = vi.fn(() => Promise.resolve());
   const swap = createStationSwap(first, {
     create(id) {
       let finish!: (error?: Error) => void;
@@ -15,14 +16,14 @@ function setup(first: StationId) {
       made.push(scene);
       return scene;
     },
-    compile: () => Promise.resolve(),
+    compile,
     quality: () => 'high',
     stage: { add: (root) => stage.push(root), remove: (root) => stage.splice(stage.indexOf(root), 1) },
   });
   stage.push(swap.station.root);
   const settle = () => new Promise((resolve) => setTimeout(resolve));
   const onStage = () => stage.map((root) => (root as { id: StationId }).id);
-  return { swap, made, onStage, settle };
+  return { swap, made, onStage, settle, compile };
 }
 
 const at = (station: StationId, nextStation: StationId, progress: number, transition: number) => ({ station, nextStation, progress, transition });
@@ -87,4 +88,30 @@ test('keeps the current station when a load fails and waits a minute before retr
   clock.mockReturnValue(1000 + 61_000);
   swap.update(at('mirrorLake', 'frostForest', 0.2, 0), 0.016);
   expect(made).toHaveLength(3);
+});
+
+test('a pending next stop does not block catching up after a second jump', async () => {
+  const { swap, made, compile, onStage, settle } = setup('wheat');
+  swap.update(at('cloudSea', 'flowerGarden', .4, 0), .016);
+  swap.update(at('frostForest', 'cloudSea', .1, 0), .016);
+  expect(made.map(s => s.id)).toEqual(['wheat', 'cloudSea', 'frostForest']);
+  made[1].finish();
+  made[2].finish();
+  await settle();
+  expect(compile).toHaveBeenCalledOnce();
+  expect(compile).toHaveBeenCalledWith(made[2].root);
+  expect(made[1].dispose).toHaveBeenCalledOnce();
+  swap.update(at('frostForest', 'cloudSea', .1, 0), 1.2);
+  expect(onStage()).toEqual(['frostForest']);
+});
+
+test('an obsolete load failure does not put a future stop on cooldown', async () => {
+  const { swap, made, settle } = setup('wheat');
+  swap.update(at('wheat', 'mirrorLake', .99, 1), .016);
+  swap.update(at('cloudSea', 'flowerGarden', .2, 0), .016);
+  made[1].finish(new Error('stale'));
+  await settle();
+  swap.update(at('mirrorLake', 'frostForest', .1, 0), .016);
+  expect(made[3].id).toBe('mirrorLake');
+  expect(made[1].dispose).toHaveBeenCalledOnce();
 });

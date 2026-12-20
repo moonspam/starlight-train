@@ -18,6 +18,8 @@ import bmesh  # noqa: E402
 import bpy  # noqa: E402
 from mathutils import Matrix, Vector  # noqa: E402
 
+from mathutils.geometry import interpolate_bezier
+
 import geo  # noqa: E402
 from geo import B, MATS, box, frame, lathe, new_obj, rrect, slab, sweep, tube  # noqa: E402,F401
 
@@ -121,13 +123,17 @@ def bench(fr, name, u0, u1, d=0.5):
     # 등받이: 02처럼 매끈한 한 장짜리 가죽 쿠션
     box(fr, f'ink_{name}_back', 'leather', (L - 0.03, 0.58, 0.15), (cu, 0.75, 0.085), 0.07, 6)
     box(fr, f'ink_{name}_cap', 'trim', (L + 0.04, 0.05, 0.17), (cu, 1.06, 0.085), 0.015)
-    # 팔걸이: 둥근 단면을 앞으로 말려 내려오는 길을 따라 쓸었다
-    prof = [(0.036 * math.copysign(abs(math.cos(t)) ** 0.5, math.cos(t)), 0.046 * math.copysign(abs(math.sin(t)) ** 0.5, math.sin(t)))
-            for t in [2 * math.pi * i / 16 for i in range(16)]]
+    # 팔걸이 단면은 둥근 가죽 모서리를 따라 일정한 각도로 나눈다.
+    prof = rrect(-.036, -.046, .036, .046, .028, 5)
     for s, u in ((-1, u0), (1, u1)):
         uu = u + s * 0.005
-        path = [(uu, 0.64, 0.04), (uu, 0.66, d * 0.5), (uu, 0.665, d - 0.06), (uu, 0.64, d - 0.005), (uu, 0.58, d + 0.02),
-                (uu, 0.5, d + 0.015), (uu, 0.44, d - 0.01)]
+        # 세 곡선의 접선을 맞추고 앞쪽 굽이에만 촘촘하게 점을 배치한다.
+        def arc(a, b, c, end, steps):
+            return interpolate_bezier(*(Vector((uu, y, w)) for y, w in (a, b, c, end)), steps + 1)
+
+        path = arc((.64, .04), (.651, .15), (.665, .29), (.665, d - .07), 6)
+        path += arc((.665, d - .07), (.665, d - .02), (.627, d + .02), (.575, d + .02), 12)[1:]
+        path += arc((.575, d + .02), (.49, d + .02), (.457, d - .005), (.457, d - .09), 10)[1:]
         sweep(fr, f'ink_{name}_arm{s}', 'leather', path, prof, up=(1, 0, 0), closed=False, closed_profile=True)
         box(fr, f'ink_{name}_side{s}', 'trim', (0.06, 0.3, d - 0.08), (uu, 0.47, d / 2 - 0.02), 0.02, 3)
 

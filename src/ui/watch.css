@@ -1,0 +1,32 @@
+.pocket-watch {
+  margin: auto;
+  width: min(340px, 84vmin);
+  aspect-ratio: 1;
+  padding: 0;
+  border: 7px ridge #c59453;
+  border-radius: 50%;
+  color: #ffe7b8;
+  background: radial-gradient(ellipse at 36% 18%, #304550, #101d2a 55%, #060f1b);
+  box-shadow: 0 18px 65px #0009, inset 0 0 0 2px #53331a, inset 0 0 0 4px #e2bf80, inset 0 0 32px #000;
+  font: min(16px, 4vmin) Georgia, 'AppleMyungjo', serif;
+}
+.pocket-watch[open] { display: grid; align-content: center; justify-items: center; gap: .34em; }
+.pocket-watch::backdrop { background: #080e1a80; backdrop-filter: blur(4px); }
+.pocket-watch::before {
+  content: ''; position: absolute; inset: 4%; border-radius: 50%; pointer-events: none;
+  background: repeating-conic-gradient(#eac484 0 .5deg, transparent .5deg 6deg);
+  mask: radial-gradient(closest-side, transparent 92%, black 93%);
+}
+.pocket-watch small { letter-spacing: .16em; color: #dfbf85; }
+.pocket-watch small::before { content: '✧  '; }
+.pocket-watch small::after { content: '  ✧'; }
+.pocket-watch strong { font-size: 1.5em; font-weight: normal; }
+.pocket-watch time { font-size: 2.65em; font-variant-numeric: tabular-nums; text-shadow: 0 0 17px #ffc56766; }
+.pocket-watch button { color: inherit; font: inherit; background: transparent; border: 0; border-top: 1px solid #ba945877; padding: .7em 1.4em; cursor: pointer; }
+@media (prefers-reduced-motion: no-preference) {
+  .pocket-watch[open] { animation: open-watch .35s ease-out; }
+  @keyframes open-watch { from { opacity: 0; transform: perspective(600px) rotateX(32deg) scale(.76); } }
+}
+.pocket-watch button:focus-visible { outline: 1px solid #efcc88; outline-offset: 2px; border-radius: 50%; }
+
+.pocket-watch svg { width: 4.2em; filter: drop-shadow(0 0 4px currentColor); }

@@ -5,7 +5,7 @@ import * as THREE from 'three/webgpu';
 import { clamp, dot, float, floor, fract, hash, length, mix, normalView, positionGeometry, positionViewDirection, sin, smoothstep, step, time, uniform, vec3 } from 'three/tsl';
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { U } from '../shaders/env';
-import { noInk, rgb } from '../shaders/toon';
+import { rgb } from '../shaders/toon';
 
 /** 한 구간(7분)에서 검표를 시작하는 때 (초). 역을 떠난 뒤(222초), 다음 구름(400초) 전에 끝난다. 모두 같은 순간에 본다. */
 export const VISIT_AT = 240;
@@ -139,7 +139,7 @@ export function createConductor() {
     const m = new THREE.MeshBasicNodeMaterial({ transparent: true, blending: THREE.NoBlending, alphaTest: 0.5 });
     m.colorNode = color.add(rgb(0xffd890).mul(appear.mul(appear.oneMinus()).mul(3)));
     m.opacityNode = here;
-    return noInk(m);
+    return m;
   };
   const rim = smoothstep(0.62, 0.92, float(1).sub(clamp(normalView.dot(positionViewDirection), 0, 1)));
   // 별빛 몸: 밤하늘빛 몸에 별이 반짝이고 빛이 아래에서 위로 흐른다. 승객처럼 얼굴은 그리지 않는다 (조명을 받지 않고 스스로 빛난다)

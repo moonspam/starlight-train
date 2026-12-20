@@ -18,7 +18,7 @@ function rings(p: V2, cell: number, seed: number) {
   const f = fract(g).sub(c);
   const t = fract(time.mul(0.85).add(hash(s.add(5.1))));
   const r = length(f);
-  const ring = smoothstep(0.045, 0.0, abs(r.sub(t.mul(0.42)))).mul(float(1).sub(t));
+  const ring = smoothstep(0.045, 0.0, abs(r.sub(t.mul(0.29)))).mul(float(1).sub(t));
   const dir = f.div(max(r, 0.001));
   return { off: dir.mul(ring), glow: ring };
 }
@@ -39,14 +39,17 @@ export function createWater(resolutionScale: number) {
   ).mul(0.006).mul(w).div(dist.mul(0.015).add(1));
   const r1 = rings(q, 1.3, 0), r2 = rings(q, 0.9, 0.5);
   const near = smoothstep(45, 8, dist).mul(U.rain);
-  const drop = r1.off.add(r2.off).mul(0.012).mul(near);
-  reflection.uvNode = reflection.uvNode!.add(wave).add(drop);
+  const drop = r1.off.add(r2.off).mul(0.005).mul(near);
+  // 짧은 잔물결은 먼 거리에서 사라져 반짝임을 줄인다.
+  const ripple = mx_noise_float(vec3(q.x.mul(2.1), q.y.mul(5.8), t.mul(2.4)))
+    .mul(w).mul(smoothstep(65, 4, dist));
+  reflection.uvNode = reflection.uvNode!.add(wave).add(drop).add(vec2(0, ripple.mul(0.003)));
 
   const V = normalize(cameraPosition.sub(P));
-  const fres = pow(float(1).sub(clamp(V.y, 0, 1)), 4).mul(0.35).add(0.6);
-  const deep = mix(vec3(0.004, 0.01, 0.035), vec3(0.05, 0.12, 0.2), U.day);
+  const fres = pow(float(1).sub(clamp(V.y.add(ripple.mul(0.055)), 0, 1)), 5).mul(0.94).add(0.06);
+  const deep = mix(vec3(0.004, 0.01, 0.035), vec3(0.018, 0.086, 0.104), U.day);
   let col = mix(deep, reflection.rgb, fres);
-  col = col.add(vec3(0.6, 0.65, 0.8).mul(r1.glow.add(r2.glow)).mul(near).mul(mix(float(0.12), float(0.5), U.day)));
+  col = col.add(vec3(0.6, 0.65, 0.8).mul(r1.glow.add(r2.glow)).mul(near).mul(mix(float(0.022), float(0.075), U.day)));
   m.colorNode = outdoorFog(col.mul(float(1).sub(U.rain.mul(0.25))), 0.0004);
 
   const mesh = new THREE.Mesh(new THREE.PlaneGeometry(6000, 6000), m);

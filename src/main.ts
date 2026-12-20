@@ -1,3 +1,6 @@
+import { U } from './shaders/env';
+import { createArrivalLights } from './scene/arrivalLights';
+import { createWatch } from './ui/watch';
 // 진입점. scene, systems, ui를 잇기만 한다.
 import * as THREE from 'three/webgpu';
 import { createCabin, createPost, createStation, createStationSwap } from './scene';
@@ -72,7 +75,7 @@ const hud = createHud({
   onSay(text) {
     if (room) return room.say(text);
     const line = clean(text, CHAT_MAX);
-    if (!ena || !line) return;
+    if (!ena || !line) throw new Error('No chat recipient');
     hud.addChat(who.name, line, true);
     ena.say(line);
   },
@@ -203,8 +206,8 @@ async function ride(code: string) {
     const [{ enterRoom }, { ANSWER_MS }] = await Promise.all([import('./net/room'), import('./net/swap')]);
     room = await enterRoom(code, who, seat, {
       riders: showRiders,
-      chat(from, text, mine) {
-        hud.addChat(from.name, text, mine, from.id);
+      chat(from, text, mine, delivery) {
+        hud.addChat(from.name, text, mine, from.id, delivery);
         if (!mine) hud.notify(`${from.name}: ${text}`, 'chat');
       },
       pen: (from, stroke, right) => cabin.friendPen(from, stroke, right),
@@ -243,6 +246,8 @@ const world = createWorld();
 const sound = createSound();
 const cabin = createCabin();
 cabin.onPen((stroke, right) => room?.pen(stroke, right));
+const watch = createWatch(stationNames);
+cabin.onWatch(() => { if (mode === 'seat' && !busy) watch.open(world.snapshot(new Date())); });
 cabin.onStamp(() => { if (mode === 'seat' && !busy) hud.stamp(world.snapshot(new Date())); });
 const effectiveQuality = (): Quality => (mode === 'ambient' ? lowerOf(quality) : quality);
 // 운행 시간표상 지금 역으로 시작한다. 다음 역 준비와 교체는 교체기가 맡는다 (scene/stationSwap.ts).
@@ -252,7 +257,8 @@ const swap = createStationSwap(world.snapshot(new Date()).station, {
   quality: effectiveQuality,
   stage: scene,
 });
-scene.add(cabin.root, swap.station.root);
+const arrivalLights = createArrivalLights();
+scene.add(cabin.root, swap.station.root, arrivalLights.mesh);
 
 let post: { render(): void; setQuality(q: Quality): void };
 let governor: ReturnType<typeof createFpsGovernor>;
@@ -278,7 +284,7 @@ try {
   post = createPost(renderer, scene, cabin.camera);
   // 탑승 직후 첫 프레임에 모든 재질이 컴파일되며 끊기지 않도록 로딩 중에 미리 컴파일한다
   await renderer.compileAsync(scene, cabin.camera);
-  post.render(); // 실제 후처리 경로(MRT 포함)도 로딩 화면 뒤에서 한 번 그려 컴파일해 둔다
+  post.render(); // 실제 후처리 경로도 로딩 화면 뒤에서 한 번 그려 컴파일해 둔다
   hud.setProgress(1);
 } catch (err) {
   console.error(err);
@@ -341,15 +347,17 @@ renderer.setAnimationLoop((t) => {
   const state = { ...raw0, transition: swap.update(raw0, dt) };
   hud.tick(state);
   shareSky(state);
+  watch.update(state);
   cabin.update(state, dt, swap.station.skyYaw?.(state.progress));
   if (who && auroraEvent !== undefined && auroraEvent !== notedAurora) {
     notedAurora = auroraEvent;
     hud.note("북쪽 하늘에 오로라가 피었어요.");
   }
   swap.station.update(state, dt);
+  arrivalLights.update(state, dt, cabin.camera, quality);
   // 멍 모드는 안팎 장면이 번갈아 바뀌어도 소리는 객실에서 듣는 그대로 둔다 (장면마다 소리가 출렁이지 않게)
   const where = heading === 'ambient' || !cameraEffects.outside ? 'cabin' : heading === 'terrace' ? 'terrace' : 'outside';
-  sound.update(state, dt, where);
+  sound.update(state, dt, where, U.tunnel.value);
   post.render();
 });
 
@@ -358,7 +366,7 @@ await new Promise((shown) => requestAnimationFrame(() => requestAnimationFrame(s
 // (초대 버튼이 쓰는 replaceState는 이 이벤트를 내지 않는다)
 addEventListener('hashchange', () => location.reload());
 const preview = new URLSearchParams(location.search);
-if (preview.has('debug')) Object.assign(window, { __camera: cabin.camera, __scene: scene, __cabin: cabin }); // 개발용: 카메라와 장면, 객실을 내놓는다 (전환 속도를 재거나 풍경을 한 겹씩 볼 때)
+if (preview.has('debug')) Object.assign(window, { __camera: cabin.camera, __scene: scene, __cabin: cabin, __renderer: renderer }); // 개발용: 카메라와 장면, 객실을 내놓는다 (전환 속도를 재거나 풍경을 한 겹씩 볼 때)
 if (roomCode()) void import('./net/room'); // 초대받았으면 연결 코드를 미리 내려받아 둔다 (잇는 것은 탑승을 누른 뒤다)
 who = await hud.waitForBoard();
 sound.start(); // 탑승하기 탭의 사용자 입력 안에서 시작 (음소거로 탔으면 소리 없이)

@@ -2,8 +2,8 @@
 // Blender에서 구운 AO(접촉 그림자) 라이트맵을 곱한다. WebGPU·WebGL2 결과가 같다.
 import * as THREE from 'three/webgpu';
 import {
-  abs, bitangentLocal, bitangentWorld, cameraPosition, clamp, dot, float, max, mix, normalLocal, normalWorld, normalize, output,
-  positionLocal, positionWorld, pow, smoothstep, tangentLocal, tangentWorld, uniform, vec3, vec4,
+  abs, bitangentLocal, bitangentWorld, cameraPosition, clamp, dot, float, max, mix, normalLocal, normalWorld, normalize, reflect,
+  positionLocal, positionWorld, pow, smoothstep, tangentLocal, tangentWorld, uniform, vec3,
 } from 'three/tsl';
 import { U } from './env';
 import { outdoorFog } from './sky';
@@ -24,7 +24,6 @@ const SHADOW = vec3(0.075, 0.07, 0.2); // 보랏빛 남색 그림자 (밤)
 const MOON = rgb(0x3d6cc4);            // 창에서 들어오는 푸른 밤빛
 const HOT = rgb(0xffb070);
 const SUN = vec3(1.0, 0.88, 0.68).mul(6.5); // 창으로 들어온 햇빛 (하늘빛보다 훨씬 밝게)
-export const INK = rgb(0x2a1409);      // 02의 갈색 먹선
 
 // ── 낮: 창이 주 광원 ──
 // 객실 창 (scene/cabin.ts·blender/build_cabin.py와 같은 자리). 옆벽 x=±1.5: [z0, z1, y0, y1, 가운데 창살?]
@@ -71,8 +70,10 @@ interface ToonOpts {
   ao?: F;                // 구운 AO 0..1
   lampMap?: N;           // UV1에 구운 선형 RGB 램프 광량
   normal?: N;            // 탄젠트 공간 법선 맵 0..1 (continuous 전용)
+  surfaceNormal?: N;      // 투영 좌표에서 직접 계산한 월드 법선
   normalScale?: number;  // 법선 흔들림 세기
   roughness?: F;         // 선형 거칠기 맵 0..1 (continuous 전용)
+  metal?: boolean;
   gloss?: number;        // 램프 하이라이트 세기
   shininess?: number;
   glossColor?: N;
@@ -97,11 +98,11 @@ export function setToonLow(material: THREE.MeshBasicNodeMaterial, low: boolean) 
 }
 
 export function toon({
-  albedo, lamps, ao, lampMap, normal, normalScale = 1, roughness, gloss = 0, shininess = 24, glossColor = HOT, rim = 0,
+  albedo, lamps, ao, lampMap, normal, surfaceNormal, normalScale = 1, roughness, metal = false, gloss = 0, shininess = 24, glossColor = HOT, rim = 0,
   local = false, lampsZ, outdoor = false, interior = false, continuous = false,
 }: ToonOpts) {
   const P = local ? positionLocal : positionWorld;
-  const baseNw = normalize(local ? normalLocal : normalWorld);
+  const baseNw = surfaceNormal ?? normalize(local ? normalLocal : normalWorld);
   const V = normalize(cameraPosition.sub(positionWorld));
   const smooth = continuous && roughness ? clamp(float(1).sub(roughness), 0, 1) : undefined;
   const shine: F = smooth ? mix(float(4), float(shininess * 2.2), pow(smooth, 2)) : float(shininess);
@@ -126,14 +127,17 @@ export function toon({
     const band = continuous ? clamp(e.mul(1.1), 0, 1) : smoothstep(0.16, 0.24, e).mul(0.3).add(smoothstep(0.5, 0.58, e).mul(0.3)).add(clamp(e, 0, 1).mul(0.4));
     // 창으로 들어오는 하늘빛: 창(앞 -z, 옆 ±x)을 향한 면이 더 받는다. 낮의 주 조명.
     const facing = max(Nw.z.negate(), 0).mul(0.45).add(abs(Nw.x).mul(0.3)).add(max(Nw.y, 0).mul(0.15)).add(0.35);
-    let skyFill: N = U.sky.mul(facing).mul(U.day.mul(2.6).add(1.6)); // 낮엔 창빛이 주 조명
+    let skyFill: N = U.sky.mul(facing).mul(U.day.mul(1.35).add(1.35)); // 낮엔 창빛이 주 조명
     let sunLit: F = float(0);
     if (interior) {
       // 창에서 멀수록 어둡게 (낮에만 크게 작용)
       let prox: F = float(0);
-      for (const c of WINDOW_CENTERS) prox = max(prox, smoothstep(2.8, 0.4, P.sub(vec3(c[0], c[1], c[2])).length()));
-      skyFill = skyFill.mul(mix(float(1), prox.mul(0.85).add(0.3), U.day));
-      sunLit = sunPatch(P).mul(continuous ? max(dot(Nw, U.sunDir), 0) : smoothstep(0.0, 0.12, dot(Nw, U.sunDir))).mul(sunAmount());
+      for (const c of WINDOW_CENTERS) prox = max(prox, smoothstep(.4, 2.8, P.sub(vec3(c[0], c[1], c[2])).length()).oneMinus());
+      const towardGlass = Nw.x.mul(P.x).mul(.55).sub(Nw.y.mul(.32)).add(.64).clamp(.15, 1);
+      const bounce = towardGlass.mul(.34).add(.055).mul(prox.mul(prox));
+      skyFill = skyFill.mul(mix(float(1), prox.mul(.83).add(.32), U.day))
+        .add(U.windowBounce.mul(bounce));
+      sunLit = sunPatch(P).mul(U.tunnel.oneMinus()).mul(continuous ? max(dot(Nw, U.sunDir), 0) : smoothstep(0.0, 0.12, dot(Nw, U.sunDir))).mul(sunAmount());
     }
     let base: N = SHADOW.mul(float(1).sub(U.day)).add(skyFill);
     let moon: N = MOON.mul(max(Nw.z.negate(), 0).mul(0.22).add(0.03).mul(float(1).sub(U.day)));
@@ -147,8 +151,28 @@ export function toon({
     let light: N = baked ? base.add(baked) : mix(base, LIT, clamp(band, 0, 1)).add(HOT.mul(max(e.sub(0.85), 0).mul(0.35)));
     light = light.add(moon);
     if (interior) light = light.add(SUN.mul(sunLit)); // 창 모양 햇빛 자국 (셀처럼 또렷하게)
-    if (ao) light = mix(light.mul(continuous ? vec3(0.45, 0.43, 0.4) : vec3(0.3, 0.3, 0.45)), light, continuous ? clamp(ao, 0, 1) : smoothstep(0.08, 0.85, ao));
-    let out: N = albedo.mul(light);
+    if (ao) light = mix(light.mul(continuous ? vec3(0.17, 0.15, 0.13) : vec3(0.3, 0.3, 0.45)), light, continuous ? clamp(ao, 0, 1) : smoothstep(0.08, 0.85, ao));
+    let out: N = albedo.mul(light).mul(metal ? 0.22 : 1);
+    if (interior && gloss > 0 && smooth) {
+      // 반사 방향이 양쪽 창 벽과 만나는 위치. 거친 표면에서는 창 모양이 넓게 흐려진다.
+      const R = reflect(V.negate(), Nw);
+      const t = float(1.47).sub(P.x.mul(R.x.sign())).div(max(abs(R.x), 0.001));
+      const hit = P.add(R.mul(t));
+      const blur = smooth.oneMinus().pow(2).mul(1.6).add(0.06);
+      const window = (z: F, width: number, height: number) =>
+        smoothstep(blur.negate(), blur, float(width).sub(abs(z)))
+          .mul(smoothstep(blur.negate(), blur, float(height).sub(abs(hit.y.sub(1.38)))));
+      const pane = max(window(hit.z, 0.85, 0.58), window(abs(hit.z).sub(2.12), 0.37, 0.42))
+        .mul(smoothstep(0.02, 0.22, abs(R.x)));
+      const grazing = pow(clamp(dot(Nw, V), 0, 1).oneMinus(), 5);
+      const f0 = metal ? albedo : vec3(0.045);
+      const fresnel = mix(f0, vec3(1), grazing);
+      const ceiling = smoothstep(0.2, 0.78, R.y);
+      const room = vec3(0.26, 0.155, 0.085).mul(ceiling.mul(2).add(0.25)).mul(U.day.add(U.lamp));
+      const reflected = room.add(U.sky.mul(pane).mul(3.15))
+        .add(vec3(1, .56, .24).mul(ceiling).mul(U.lamp).mul(.19));
+      out = out.add(reflected.mul(fresnel).mul(smooth.mul(0.8).add(0.2)).mul(ao ?? 1));
+    }
     if (gloss > 0) out = out.add(glossColor.mul((continuous ? clamp(spec, 0, 1) : smoothstep(0.3, 0.42, spec)).mul(glossVal)));
     if (continuous && gloss > 0 && (interior || outdoor)) {
       // 태양 반사도 빛을 향한 면에서만, 구름·비·밤에는 함께 약해진다.
@@ -190,20 +214,11 @@ export function glow(hex: number, strength: number) {
   return m;
 }
 
-/**
- * 잎·풀 카드용: 색 버퍼 알파에 큰 음수를 써서 후처리 먹선이 알파 가장자리를 따라 낙서처럼 긋지 않게 한다 (post.ts의 solid).
- * 법선 버퍼는 창유리가 덮어써서 객실 안에서는 표시가 남지 않는다. 알파는 유리·햇빛 줄기를 지나며 섞여도 음수로 남는다.
- */
-export function noInk<T extends THREE.NodeMaterial>(m: T, color = output.rgb): T {
-  m.outputNode = vec4(color, -100);
-  return m;
-}
-
 /** 거리 1m에서 화면 1px의 월드 길이. 카메라 FOV·화면 높이가 바뀌면 갱신한다. */
-export const inkPx = uniform(0.002);
+export const pixelAngle = uniform(0.002);
 
-/** 그 점에서 침목 간격(0.75m)이 화면에서 몇 px로 보이는가 (toEye: 그 점에서 카메라까지). 선로를 따라 멀리 볼수록 좁아지고, 몇 px 아래면 침목과 먹선이 달릴 때 깜빡인다 */
-const tieGapPx = (toEye: N): F => toEye.xy.length().mul(0.75).div(dot(toEye, toEye).mul(inkPx));
+/** 그 점에서 침목 간격(0.75m)이 화면에서 몇 px로 보이는가 (toEye: 그 점에서 카메라까지). 선로를 따라 멀리 볼수록 좁아지고, 몇 px 아래면 침목이 달릴 때 깜빡인다 */
+const tieGapPx = (toEye: N): F => toEye.xy.length().mul(0.75).div(dot(toEye, toEye).mul(pixelAngle));
 /** 침목이 또렷이 보일 만큼 넓은가 (0: 너무 좁다, 1: 넓다) */
 export const tiesClear = (toEye: N): F => smoothstep(6, 15, tieGapPx(toEye));
 

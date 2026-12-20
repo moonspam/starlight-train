@@ -1,15 +1,14 @@
-// 후처리 (RenderPipeline, TSL): 먹선(깊이·법선) → 블룸 → 비네팅 → 톤 매핑 → FXAA → 그레인. 구름 속 통과와 화면 넘김의 암전도 여기서 덮는다.
+// 후처리 (RenderPipeline, TSL): 블룸 → 비네팅 → 톤 매핑 → FXAA → 그레인. 구름 속 통과와 화면 넘김의 암전도 여기서 덮는다.
 // 품질이 바뀌면 해당 단계의 패스를 다시 만든다.
 import * as THREE from 'three/webgpu';
 import {
-  abs, dot, float, max, mix, pow, vec3, mrt, normalView, output, packNormalToRGB, pass, perspectiveDepthToViewZ, rand, renderOutput, rtt,
-  exp, Fn, getViewPosition, If, mx_noise_float, screenSize, smoothstep, step, uniform, uv, vec2, vec4,
+  abs, dot, float, max, mix, pow, vec3, pass, rand, renderOutput, rtt,
+  exp, Fn, getViewPosition, If, mx_noise_float, screenSize, smoothstep, uniform, uv, vec2, vec4,
 } from 'three/tsl';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { fxaa } from 'three/addons/tsl/display/FXAANode.js';
 import type { Quality } from '../types';
 import { U } from '../shaders/env';
-import { INK, tiesClear } from '../shaders/toon';
 import { cameraEffects, env, quality, setQuality as setEnvQuality } from './env';
 
 const DPR_MAX: Record<Quality, number> = { low: 1, medium: 1.5, high: 2 };
@@ -18,12 +17,10 @@ export function createPost(renderer: THREE.WebGPURenderer, scene: THREE.Scene, c
   const cam = camera as THREE.PerspectiveCamera;
   console.info('[post] backend', (renderer.backend as { isWebGPUBackend?: boolean }).isWebGPUBackend ? 'webgpu' : 'webgl2');
 
-  const near = uniform(cam.near), far = uniform(cam.far);
   const cloud = uniform(0), outside = uniform(0), fade = uniform(0);
   const cloudTime = uniform(0);
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
   const invProjection = uniform(cam.projectionMatrixInverse), worldMatrix = uniform(cam.matrixWorld);
-  const lineW = uniform(1); // 1 CSS px = DPR 픽셀 떨어진 이웃 → 약 2 CSS px 선
   // 시간대별 노출·채도·대비 (env 값으로 매 프레임)
   const gSat = uniform(1), gCon = uniform(1), gExp = uniform(1), gTint = uniform(new THREE.Color(1, 1, 1));
   const finish = (c: THREE.Node<'vec3'>, aa: boolean) => {
@@ -31,8 +28,8 @@ export function createPost(renderer: THREE.WebGPURenderer, scene: THREE.Scene, c
     let g: THREE.Node<'vec3'> = mix(vec3(lum, lum, lum), c, gSat);
     g = g.mul(pow(max(lum, 1e-4).div(0.18), gCon.sub(1))).mul(gExp).mul(gTint);
     const d = uv().sub(0.5).mul(vec2(1, 0.85)).length();
-    const v = g.mul(float(1).sub(smoothstep(0.3, 0.85, d).mul(0.28)));
-    const mapped = renderOutput(vec4(v, 1), THREE.NeutralToneMapping, THREE.SRGBColorSpace);
+    const v = g.mul(float(1).sub(smoothstep(0.3, 0.85, d).mul(0.18)));
+    const mapped = renderOutput(vec4(v, 1), THREE.AgXToneMapping, THREE.SRGBColorSpace);
     // FXAA 입력 RTT를 직접 만들어 두고 품질을 바꿀 때 함께 해제한다 (fxaa()가 내부에서 만들면 누수)
     const fxaaInput = aa ? rtt(mapped) : undefined;
     const rgb = fxaaInput ? (fxaa(fxaaInput) as unknown as THREE.Node<'vec4'>).rgb : mapped.rgb;
@@ -43,37 +40,11 @@ export function createPost(renderer: THREE.WebGPURenderer, scene: THREE.Scene, c
     const scenePass = pass(scene, camera, { samples: 0 });
     const col = scenePass.getTextureNode("output");
     const dep = scenePass.getTextureNode('depth');
-    const viewZ = (o: THREE.Node<'vec2'>) => perspectiveDepthToViewZ(dep.sample(uv().add(o)).x, near, far);
     let color: THREE.Node<"vec3"> = col.rgb;
     let glowNode: ReturnType<typeof bloom> | undefined;
     if (quality !== "low") {
-      scenePass.setMRT(mrt({ output, normal: packNormalToRGB(normalView) }));
-      const nrm = scenePass.getTextureNode('normal');
-
-      // 애니풍 먹선: 1/viewZ의 2차 미분(평면에선 0)과 법선 차이. 30m 밖(하늘·호수·원경)엔 긋지 않는다.
-      const px = vec2(lineW).div(screenSize);
-      const invZ = (o: THREE.Node<'vec2'>) => float(1).div(viewZ(o));
-      const nAt = (o: THREE.Node<'vec2'>) => nrm.sample(uv().add(o)).xyz.mul(2).sub(1);
-      const dx = vec2(px.x, 0), dy = vec2(0, px.y);
-      const w0 = invZ(vec2(0, 0));
-      const lap = abs(invZ(dx).add(invZ(dx.negate())).sub(w0.mul(2))).add(abs(invZ(dy).add(invZ(dy.negate())).sub(w0.mul(2)))).div(abs(w0));
-      const n0 = nAt(vec2(0, 0));
-      const n1 = nAt(dx), n2 = nAt(dy);
-      // 가산 혼합 스프라이트(비·빛가루·별자리)는 법선 버퍼에 값이 더해져 길이가 1에서 벗어난다 → 그런 픽셀은 법선 먹선을 건너뛴다
-      const unit = (n: THREE.Node<'vec3'>) => smoothstep(0.25, 0.1, abs(n.length().sub(1)));
-      const nd = max(n0.sub(n1).length(), n0.sub(n2).length()).mul(unit(n0)).mul(unit(n1)).mul(unit(n2));
-      const distFade = smoothstep(32, 14, viewZ(vec2(0, 0)).negate());
-      // 잎·풀 카드(noInk)는 색 버퍼 알파에 음수를 쓴다 → 그 픽셀과 이웃에는 먹선을 긋지 않는다
-      const solid = (o: THREE.Node<'vec2'>) => step(0, col.sample(uv().add(o)).a);
-      const offCard = solid(vec2(0, 0)).mul(solid(dx)).mul(solid(dx.negate())).mul(solid(dy)).mul(solid(dy.negate()));
-      // 선로 높이의 먹선은 침목 간격이 몇 px로 좁아지면 옅어진다 (달릴 때 깜빡인다)
-      const point = worldMatrix.mul(vec4(getViewPosition(uv(), dep.sample(uv()).x, invProjection), 1)).xyz;
-      const calm = max(smoothstep(-0.8, -0.7, point.y), tiesClear(worldMatrix.mul(vec4(0, 0, 0, 1)).xyz.sub(point)));
-      const edge = max(smoothstep(0.03, 0.12, lap), smoothstep(0.35, 0.75, nd)).mul(0.25).mul(distFade).mul(offCard).mul(calm);
-      const inked = vec4(mix(col.rgb, INK, edge), 1);
-
-      glowNode = bloom(inked, 0.3, 0.25, 0.9);
-      color = inked.rgb.add(glowNode.rgb);
+      glowNode = bloom(vec4(col.rgb, 1), 0.16, 0.32, 1.1);
+      color = col.rgb.add(glowNode.rgb);
     }
     const { finalNode, fxaaInput } = finish(color, quality !== "low");
     const weather = Fn(() => {
@@ -130,22 +101,20 @@ export function createPost(renderer: THREE.WebGPURenderer, scene: THREE.Scene, c
       previous.fxaaInput?.dispose();
     },
     render() {
-      lineW.value = renderer.getPixelRatio();
-      near.value = cam.near;
-      far.value = cam.far;
       cloud.value = cameraEffects.cloud;
       cloudTime.value = reducedMotion.matches ? 0 : env.time;
       outside.value = Number(cameraEffects.outside);
       fade.value = cameraEffects.fade;
       // 낮: 채도 낮추고 대비 올림 / 노을: 따뜻하게 / 밤: 그대로
-      gSat.value = 1 - 0.14 * env.day + 0.08 * env.dusk;
-      gCon.value = 1 + 0.14 * env.day;
-      gExp.value = 1 - 0.05 * env.day;
+      const clearDay = env.day * (1 - U.cloud.value) * (1 - U.veil.value);
+      gSat.value = 0.94 + 0.14 * clearDay - 0.06 * env.dusk;
+      gCon.value = 1.04 + 0.03 * env.day + 0.075 * clearDay;
+      gExp.value = 1.25 + 0.12 * env.day - 0.24 * clearDay;
       gTint.value.setRGB(1 + 0.06 * env.dusk, 1, 1 - 0.07 * env.dusk);
       // 낮엔 밝은 하늘이 번지지 않게 블룸을 줄인다
       if (active.glowNode) {
         active.glowNode.threshold.value = 0.9 + env.day * 0.6;
-        active.glowNode.strength.value = 0.32 - env.day * 0.14;
+        active.glowNode.strength.value = 0.18 - env.day * 0.08;
       }
       active.pipeline.render();
     },

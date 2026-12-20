@@ -61,3 +61,40 @@ export function lampsOf(root: THREE.Object3D, prefix = 'L_') {
   });
   return out;
 }
+
+// AO and roughness are sampled exclusively through .r. On compact devices
+// unpack in strips to avoid a second full RGBA canvas during station loading.
+export async function loadScalarMap(url: string, owned: Set<THREE.Texture>, flipY: boolean): Promise<THREE.Texture> {
+  const source = await loadTexture(url,false,owned);
+  source.flipY = flipY;
+  if (!compactTextures || typeof document === 'undefined') return source;
+  const image = source.image as HTMLImageElement;
+  const { width, height } = image;
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = Math.min(128,height);
+  const ctx = canvas.getContext('2d',{willReadFrequently:true});
+  if (!ctx) return source;
+  const pixels = new Uint8Array(width*height);
+  for (let y=0;y<height;y+=canvas.height) {
+    const rows = Math.min(canvas.height,height-y);
+    ctx.drawImage(image,0,y,width,rows,0,0,width,rows);
+    const {data} = ctx.getImageData(0,0,width,rows);
+    for (let row=0;row<rows;row++) {
+      const dest = (flipY ? height-1-y-row : y+row)*width;
+      for (let x=0;x<width;x++) pixels[dest+x] = data[(row*width+x)*4];
+    }
+  }
+  canvas.width = canvas.height = 0;
+  const map = new THREE.DataTexture(pixels,width,height,THREE.RedFormat);
+  map.wrapS = map.wrapT = THREE.RepeatWrapping;
+  map.generateMipmaps = true;
+  map.minFilter = THREE.LinearMipmapLinearFilter;
+  map.magFilter = THREE.LinearFilter;
+  map.anisotropy = source.anisotropy;
+  map.needsUpdate = true;
+  owned.delete(source);
+  source.dispose();
+  owned.add(map);
+  return map;
+}

@@ -35,30 +35,30 @@ const NIGHT_U = 0.25; // 그림 가운데(은하수 꼭대기)가 남쪽(-z, 테
 
 function ribbon(x: F, altitude: F, north: F, t: F, back: boolean): N {
   const phase = back ? -1.35 : 1.09;
-  const flow = x.add(t.mul(back ? -.24 : .33));
-  const sweep = flow.mul(back ? 2.15 : 2.43).add(phase);
-  const turn = smoothstep(-1.1, 1, flow).mul(back ? -.115 : .105);
-  // Lift the eastern tail over the mountains seen from the initial seat.
-  const eastRise = back ? float(0) : smoothstep(.72, 1.82, flow.negate()).mul(.135);
-  const base = mix(.18, .21, north).add(back ? .185 : 0)
-    .add(cos(sweep).mul(back ? .078 : .111)).add(turn).add(eastRise);
+  // 위치가 고정된 큰 물결 안으로 작은 주름과 광선이 천천히 흘러간다.
+  const flow = x.add(t.mul(back ? -.36 : .43));
+  const sweep = x.mul(back ? 2.15 : 2.43).add(phase).add(sin(t).mul(.58));
+  const folds = sin(flow.mul(6.4).add(cos(flow.mul(3.7)).mul(1.4)).add(phase));
+  const base = mix(.255, .28, north).add(back ? .155 : 0)
+    .add(cos(sweep).mul(back ? .073 : .088)).add(folds.mul(.033))
+    .add(sin(flow.mul(13).add(folds)).mul(.012));
   const y = altitude.sub(base.add(U.auroraLift));
   const up = max(y, 0);
   const below = max(y.negate(), 0);
 
-  // Spread the coarse strands apart as they rise, then lose their contrast in the veil.
-  const fan = flow.div(up.mul(1.7).add(1)).sub(up.mul(back ? -.23 : .53)).add(t.mul(.26));
-  const strand = mx_noise_float(vec3(fan.mul(back ? 8 : 13), up.mul(1.12), phase));
-  const strands = smoothstep(-.63, .69, strand).sub(.5).mul(exp(up.mul(-1.6))).mul(.56).add(1);
-  const breath = sin(x.mul(1.7).sub(t).add(phase)).mul(.13).add(.87);
-  const core = exp(up.div(back ? .058 : .047).pow(2).add(below.div(.032).pow(2)).negate());
-  const coreLight = mix(.76, 1.11, smoothstep(-.65, .7, strand));
-  const body = exp(y.sub(.07).abs().div(.18).pow(2).negate())
-    .mul(smoothstep(-.078, .05, y)).mul(strands);
-  const lavender = exp(y.sub(.28).abs().div(.175).pow(2).negate()).mul(smoothstep(.06, .26, y));
-  return vec3(.32, .91, .135).mul(core.mul(coreLight))
-    .add(vec3(.10, .54, .25).mul(body.mul(.54)))
-    .add(vec3(.38, .19, .43).mul(lavender.mul(.22))).mul(breath);
+  const fan = x.add(up.mul(sin(x).mul(.42).add(.18))).add(t.mul(back ? -.37 : .56));
+  const strand = mx_noise_float(vec3(fan.mul(19), up.mul(1.4), phase));
+  const fine = mx_noise_float(vec3(fan.mul(119).add(strand.mul(2)), up.mul(3), phase));
+  const rays = smoothstep(-.6, .7, fine).mul(.9).add(.46)
+    .mul(smoothstep(-.58, .62, strand).mul(.85).add(.55));
+  const breath = sin(x.mul(2.7).sub(t).add(phase)).mul(.22).add(.78);
+  const core = exp(up.div(.043).pow(2).add(below.div(.018).pow(2)).negate());
+  const veil = exp(up.mul(-5.9)).mul(smoothstep(-.035, .025, y)).mul(rays);
+  const crown = exp(y.sub(.205).abs().div(.145).pow(2).negate()).mul(smoothstep(.04, .21, y));
+  const green = mix(vec3(.10, 1.45, .42), vec3(.025, .79, 1.16), sin(sweep).mul(.37).add(.47));
+  return green.mul(core.mul(.54).add(veil.mul(1.12)))
+    .add(vec3(.58, .13, .92).mul(crown.mul(.48)).mul(rays)).mul(breath);
+
 }
 
 function aurora(d: N, low: boolean): N {
@@ -70,9 +70,9 @@ function aurora(d: N, low: boolean): N {
       const t = U.auroraTime.mul(.019);
       const altitude = asin(clamp(d.y, -1, 1));
       const front = ribbon(x, altitude, north, t, false);
-      const layers = low ? front : front.add(ribbon(x, altitude, north, t, true).mul(smoothstep(-1.28, .26, x).mul(.35)));
+      const layers = low ? front : front.add(ribbon(x, altitude, north, t, true).mul(mix(.33, .58, north)));
       // The last traces reach the diagonally rearward view from the default seat.
-      const spread = smoothstep(-.79, -.14, d.z).mul(mix(.73, 1, north));
+      const spread = smoothstep(-.94, -.25, d.z).mul(mix(.89, 1, north));
       const haze = vec3(.035, .20, .10).mul(exp(altitude.sub(.09).abs().div(.15).pow(2).negate()));
       light.assign(mix(haze, layers, U.auroraRibbon).mul(spread).mul(U.aurora));
     });
@@ -99,7 +99,7 @@ function skyColor(d: N, low = false, tex: SkyTextures = {}, suv?: THREE.Node<'ve
   const md = U.moonDir;
   const right = normalize(cross(md, vec3(0, 1, 0.0001)));
   const upv = cross(right, md);
-  const R = 0.04;
+  const R = 0.012;
   const mx = dot(d, right).div(R), my = dot(d, upv).div(R);
   const rr = mx.mul(mx).add(my.mul(my));
   const facing = step(0, dot(d, md));
@@ -110,7 +110,7 @@ function skyColor(d: N, low = false, tex: SkyTextures = {}, suv?: THREE.Node<'ve
   const moon = vec3(1.0, 0.95, 0.78).mul(lit.mul(2.2).add(0.04)).mul(disc);
   const mGlow = pow(max(dot(d, md), 0), 180).mul(0.35).mul(U.moonIllum).mul(facing);
   const sd = dot(d, U.sunDir);
-  const sun = vec3(1.0, 0.9, 0.7).mul(smoothstep(0.9993, 0.9997, sd).mul(6).add(pow(max(sd, 0), 60).mul(0.5)))
+  const sun = vec3(1.0, 0.9, 0.7).mul(smoothstep(0.99994, 0.99998, sd).mul(24).add(pow(max(sd, 0), 240).mul(1.4)))
     .add(vec3(1.0, 0.55, 0.3).mul(pow(max(sd, 0), 6).mul(U.dusk).mul(0.5)));
 
   const clear = float(1).sub(U.cloud.mul(0.85));
@@ -130,24 +130,21 @@ function skyColor(d: N, low = false, tex: SkyTextures = {}, suv?: THREE.Node<'ve
     col = col.add(mwCol.mul(mw).mul(0.6).add(vec3(0.85, 0.9, 1.0).mul(starAmt)).mul(night).mul(clear).mul(smoothstep(0.0, 0.12, up)));
   }
   const moonVisibility = smoothstep(.22, .65, U.cloud).oneMinus().mul(U.veil.oneMinus());
-  col = col.add(moon.add(vec3(0.6, 0.65, 0.9).mul(mGlow)).mul(night.mul(0.85).add(0.15)).mul(moonVisibility));
+  col = col.add(moon.add(vec3(.55,.71,1).mul(mGlow).add(vec3(.27,.4,.64).mul(U.moonIllum).mul(pow(max(dot(d,md),0),32)).mul(.07))).mul(night.mul(0.85).add(0.15)).mul(moonVisibility));
   col = col.add(aurora(d, low));
-  col = col.add(sun.mul(smoothstep(-0.02, 0.02, d.y)));
+  col = col.add(sun.mul(clear).mul(smoothstep(-0.02, 0.02, d.y)));
 
-  // 손그림풍 구름: 평면 투영 fbm, 경계를 또렷하게 (2톤)
-  // 큰 뭉게구름: 낮은 주파수 + 도메인 왜곡으로 덩어리지게
-  const pc0 = d.xz.div(d.y.add(0.14)).mul(0.3).add(vec2(U.drift.mul(0.001), time.mul(0.003)));
-  const warp = mx_fractal_noise_float(vec3(pc0.x.mul(0.7), pc0.y.mul(0.7), 3.1), 2, 2, 0.5).mul(0.35);
-  const pc = pc0.add(warp);
-  const n = mx_fractal_noise_float(vec3(pc.x, pc.y, time.mul(0.004)), low ? 3 : 5, 2, 0.5).mul(0.5).add(0.5);
-  const th = float(0.78).sub(U.cloud.mul(0.62));
-  let mask = smoothstep(th, th.add(mix(float(0.05), float(0.015), U.day)), n).mul(smoothstep(0.0, 0.12, d.y)); // 낮엔 가장자리 또렷
-  if (tex.clouds) mask = mask.mul(smoothstep(0.42, 0.7, U.cloud)); // design 구름이 있으면 절차 구름은 흐린·비 날에만
-  const inner = smoothstep(th.add(0.05), th.add(0.11), n);
-  // 낮: 해 쪽 윗면은 흰색, 아랫면은 푸른 회색 그늘 (2톤)
-  const cLit = smoothstep(-0.2, 0.6, dot(normalize(vec3(d.x, d.y.add(0.25), d.z)), U.sunDir)).mul(0.4).add(inner.mul(0.6));
-  const cDay = mix(vec3(0.58, 0.67, 0.84), vec3(1.0, 1.0, 0.98), smoothstep(0.35, 0.55, cLit));
-  const rimC = smoothstep(th.add(0.05), th, n.sub(0.02)).mul(mask); // 구름 가장자리만 달빛에 밝게
+  // 구름층을 원근 투영하고, 밀도와 태양 방향으로 역광과 그늘을 나눈다.
+  const pc = d.xz.div(up.add(0.095)).mul(0.68).add(vec2(U.drift.mul(0.001), time.mul(0.003)));
+  const warp = mx_fractal_noise_float(vec3(pc, 3.1), 2, 2, 0.5).mul(0.32);
+  const n = mx_fractal_noise_float(vec3(pc.add(warp), time.mul(0.004)), low ? 3 : 6, 2.08, 0.52).mul(0.5).add(0.5);
+  const th = float(0.64).sub(U.cloud.mul(0.55));
+  const mask = smoothstep(th.sub(0.09), th.add(0.15), n).mul(smoothstep(0.0, 0.12, up));
+  const inner = smoothstep(th, th.add(0.32), n);
+  const rimC = inner.oneMinus().mul(mask);
+  const forward = pow(max(sd, 0), 12);
+  const shade = mix(vec3(0.52, 0.61, 0.73), vec3(1.55, 1.58, 1.62), inner.oneMinus());
+  const cDay = shade.add(vec3(2.6, 2.3, 2).mul(forward).mul(rimC));
   const cNight = mix(vec3(0.06, 0.08, 0.19), vec3(0.05, 0.07, 0.16), inner).add(vec3(0.06, 0.07, 0.13).mul(rimC));
   let cloudCol: N = mix(cNight, cDay, U.day).mul(float(1).sub(U.rain.mul(0.4)));
   col = mix(col, U.horizon, U.rain.mul(0.6));
@@ -170,7 +167,7 @@ function skyColor(d: N, low = false, tex: SkyTextures = {}, suv?: THREE.Node<'ve
     // 그림의 맨 윗줄·아랫줄까지 구름이 닿아 있다 → 띠의 위아래 끝에서 곧게 잘리지 않게 옅어지며 끝난다
     const band = smoothstep(0, 0.05, cv).mul(smoothstep(1, 0.93, cv));
     const vis = band.mul(smoothstep(0.05, 0.5, U.day.add(U.dusk.mul(0.5)))).mul(float(1).sub(U.rain));
-    col = mix(col, cc, c.a.mul(vis));
+    col = mix(col, cc, c.a.mul(vis).mul(0.42).mul(smoothstep(0.24, 0.82, n)));
   }
   // 안개: 지평선 쪽부터 덮는다. 지평선 아래는 지평선 색.
   col = mix(col, U.horizon, U.fog.mul(float(1).sub(smoothstep(0.0, 0.35, up))).mul(0.9));
@@ -188,10 +185,13 @@ export function skyMaterial(quality: 'low' | 'medium' | 'high' = 'high', tex: Sk
   return m;
 }
 
+// 맑은 대낮에만 원경의 기본 산란을 줄인다. 강수와 안개가 만드는 소광은 그대로 둔다.
+export const hazeScale = float(1).sub(U.day.mul(U.cloud.oneMinus()).mul(U.veil.oneMinus()).mul(.70));
+
 /** 바깥 물체에 거리 안개 (지평선 색으로 사라진다) */
 export function outdoorFog(col: N, base = 0.00045): N {
   const dist = length(positionWorld.sub(cameraPosition));
-  const f = float(1).sub(exp(dist.mul(U.fog.mul(0.006).add(base)).negate()));
+  const f = float(1).sub(exp(dist.mul(U.fog.mul(0.006).add(hazeScale.mul(base))).negate()));
   return mix(col, U.horizon, clamp(f, 0, 1));
 }
 

@@ -22,3 +22,29 @@
 ## 승객 실루엣: MakeHuman 자료
 
 CC0 1.0이라 표기할 의무는 없지만 적어 둔다. 몸과 옷과 자세는 MakeHuman 커뮤니티의 자료(https://github.com/makehumancommunity/mpfb2 , https://static.makehumancommunity.org )이고, 자료별 이름은 `blender/build_riders.py`에 있다. 쓰는 파일은 `src/scene/riders-mh.glb`.
+
+## 실사풍 풍경 텍스처
+
+2026-12-18에 OpenAI 이미지 생성 도구로 새로 만든 실사풍 이미지 7장을 사용했다. 실제 촬영 사진은 아니다. 투명 배경 원본을 오브젝트별로 분리하고 일부를 조합하거나 좌우 반전해 반복용으로 만들었다. 저장 형식은 WebP이며 경량판은 같은 원본을 사용한다.
+
+- 위에서 본 밀 이삭 군락 → `wheat-ground`와 경량판
+- 밀과 야생화 원본에서 분리한 밀, 개별 꽃 네 종류를 담은 별도 원본 → `wheat-mound-*`, `flower-garden-mound-*`
+- 농촌 구릉, 과수원, 설산, 호숫가 산림 → 각 역의 `far-hills-day`, `far-mountains-day`, `cloud-sea-far-peaks-day-2`
+- 눈 덮인 전나무와 적운 → `frost-forest-fir-*`, `cloud-sea-puff-*`, `clouds-day`
+- 호숫가 숲 → `mirror-lake-near-shore-day`와 같은 이미지에 야간 색을 입힌 `mirror-lake-near-shore-night`
+- 사이프러스와 올리브나무, 꽃 핀 과수원, 침엽수림 → `wheat-near-field-day`, `flower-garden-near-garden-day`, `frost-forest-near-forest-day-3`
+
+벚꽃정원의 `cherry-tree-1.webp`부터 `cherry-tree-4.webp`까지는 OpenAI 이미지 생성 도구로 제작한 벚나무 네 그루를 투명 배경 WebP로 분리한 파일이다.
+구름바다의 소나무와 암봉을 담은 `cloud-sea-islands-day-2.webp`는 OpenAI 이미지 생성 도구로 제작했다.
+
+거울호수의 천문 마법학교와 절벽 섬 `lake-academy.webp`는 OpenAI 이미지 생성 도구로 제작했다.
+
+역사 표면의 참나무, 널판, 석회암과 녹청 청동(`station-oak`, `station-deck`, `station-stone`, `station-bronze`)은 OpenAI 이미지 생성 도구로 제작하고 WebP로 변환했다.
+
+밀밭 고성, 서리숲 설원 마을, 구름바다 공중도시, 벚꽃정원 온실은 OpenAI 이미지 생성 도구로 제작한 투명 배경 이미지다. 두 장의 원본을 각각 분리해 `route-castle.webp`, `route-alpine.webp`, `route-citadel.webp`, `route-palace.webp`로 저장했다.
+
+창가 전경의 사이프러스와 돌담, 설송, 장미 난간, 부유 암석, 호수의 섬과 배는 OpenAI 이미지 생성 도구로 제작해 near-*.webp로 변환했다.
+
+## 역사 기와와 승강장 목재
+
+[Poly Haven Roof Tiles](https://polyhaven.com/a/roof_tiles)와 [Weathered Planks](https://polyhaven.com/a/weathered_planks)의 CC0 재질을 사용했다. 원본 1K JPG의 Diffuse, OpenGL Normal, ARM(주변광 차폐·거칠기·금속성)을 WebP로 변환해 `station-tiles`와 `station-planks`로 저장했다. 경량 버전은 512px이다. 밀밭 역사 지붕과 밀밭·서리숲 승강장에 적용한다.

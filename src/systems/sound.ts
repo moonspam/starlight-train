@@ -1,3 +1,4 @@
+import { waterfallSound } from './lakePass';
 import type { Sound, WorldState } from '../types';
 
 // The shutter uses the train's unlocked audio context and existing noise buffer.
@@ -74,15 +75,50 @@ export const MIX: Record<Recording, number> = {
   rain: 0.52, 'thunder-clap': 0.63, 'thunder-roll': 0.83, crickets: 1.4, idle: 0.65,
 };
 
+// A separate wet path leaves the direct wheel recording and music untouched.
+// Short asymmetric reflections from the vault walls, then softer low-pass repeats.
+export function tunnelAudio(context: BaseAudioContext, wheels: AudioNode, ambient: AudioNode) {
+  const send = context.createGain();
+  send.gain.value = 0;
+  wheels.connect(send);
+  const weather = context.createGain();
+  weather.connect(ambient);
+  for (const [seconds, pan] of [[.023, -.52], [.037, .52]]) {
+    const delay = context.createDelay(.1);
+    delay.delayTime.value = seconds;
+    const stone = context.createBiquadFilter();
+    stone.type = 'lowpass';
+    stone.frequency.value = 2900;
+    stone.Q.value = -.5;
+    const feedback = context.createGain();
+    feedback.gain.value = .43;
+    const side = context.createStereoPanner();
+    side.pan.value = pan;
+    send.connect(delay).connect(stone).connect(side).connect(ambient);
+    stone.connect(feedback).connect(delay);
+  }
+  let lastCover = -1, lastWhere: Listener | undefined;
+  function update(cover: number, where: Listener, now: number) {
+    if (lastCover === cover && lastWhere === where) return;
+    lastCover = cover;
+    lastWhere = where;
+    send.gain.setTargetAtTime(cover * (where === 'cabin' ? .26 : .34), now, .09);
+    weather.gain.setTargetAtTime(1 - .9 * cover, now, .13);
+  }
+  return { weather, update };
+}
+
 export function createSound(): Sound {
   let audio: AudioContext | undefined;
   let ambient: GainNode;
+  let tunnel: ReturnType<typeof tunnelAudio>;
   let wheels: GainNode;
   let wheelSource: AudioBufferSourceNode | undefined;
   let rain: GainNode;
   let crickets: GainNode;
   let idle: GainNode;
   let wind: GainNode;
+  let waterfall: GainNode;
   let outdoor: GainNode;
   let outdoorTone: BiquadFilterNode;
   const OUTDOOR = new Set<Recording>(['brake', 'hiss', 'whistle', 'departure', 'thunder-roll', 'thunder-clap']);
@@ -149,6 +185,7 @@ export function createSound(): Sound {
       for (let i = 0; i < hiss.length; i++) hiss[i] = Math.random() * 2 - 1;
 
       wheels = context.createGain();
+      tunnel = tunnelAudio(context, wheels, ambient);
       rain = context.createGain();
       crickets = context.createGain();
       idle = context.createGain();
@@ -162,7 +199,7 @@ export function createSound(): Sound {
       outdoor.connect(outdoorTone).connect(ambient);
       for (const gain of [wheels, idle, rain, crickets, wind]) {
         gain.gain.value = 0;
-        gain.connect(gain === idle || gain === crickets ? outdoor : ambient);
+        gain.connect(gain === wheels ? ambient : gain === idle || gain === crickets ? outdoor : tunnel.weather);
       }
       const windSource = context.createBufferSource();
       windSource.buffer = noise;
@@ -171,6 +208,21 @@ export function createSound(): Sound {
       windFilter.type = 'lowpass';
       windFilter.frequency.value = 360;
       windSource.connect(windFilter).connect(wind);
+      // Broad, low spray and a thinner high band share the existing noise source.
+      waterfall = context.createGain();
+      waterfall.gain.value = 0;
+      const cascade = context.createStereoPanner();
+      cascade.pan.value = -.42;
+      waterfall.connect(cascade).connect(outdoor);
+      for (const [frequency, level] of [[215, .24], [1450, .047]]) {
+        const band = context.createBiquadFilter();
+        band.type = 'bandpass';
+        band.frequency.value = frequency;
+        band.Q.value = .58;
+        const gain = context.createGain();
+        gain.gain.value = level;
+        windSource.connect(band).connect(gain).connect(waterfall);
+      }
       windSource.start();
 
       for (const name of recordings) {
@@ -218,13 +270,15 @@ export function createSound(): Sound {
         tone.stop(now + 0.11);
       };
     },
-    update(state, _dt, where = 'cabin') {
+    update(state, _dt, where = 'cabin', tunnelCover = 0) {
       if (!audio) return;
       const now = audio.currentTime;
       const ear = LISTEN[where];
+      tunnel.update(tunnelCover, where, now);
+      waterfall.gain.setTargetAtTime(waterfallSound(state), now, .18);
       // 창을 지나 들고 날 때 0.4초쯤에 걸쳐 열리고 닫힌다
-      outdoorTone.gain.setTargetAtTime(ear.shelf, now, 0.15);
-      outdoor.gain.setTargetAtTime(ear.outdoor, now, 0.15);
+      outdoorTone.gain.setTargetAtTime(ear.shelf - 9 * tunnelCover, now, 0.15);
+      outdoor.gain.setTargetAtTime(ear.outdoor * (1 - .73 * tunnelCover), now, 0.15);
       const cue = stationSound(previous, state);
       previous = state;
       if (cue === 'departure') {
