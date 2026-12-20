@@ -210,7 +210,7 @@ async function ride(code: string) {
         hud.addChat(from.name, text, mine, from.id, delivery);
         if (!mine) hud.notify(`${from.name}: ${text}`, 'chat');
       },
-      pen: (from, stroke, right) => cabin.friendPen(from, stroke, right),
+      pen: (from, stroke, right, width) => cabin.friendPen(from, stroke, right, width),
       card: (from) => hud.showSwap(from, ANSWER_MS),
       swapNotice: (kind, name) => hud.note(SWAP_NOTES[kind](name)),
       asked(id) {
@@ -245,7 +245,7 @@ scene.background = new THREE.Color(0x0b1026);
 const world = createWorld();
 const sound = createSound();
 const cabin = createCabin();
-cabin.onPen((stroke, right) => room?.pen(stroke, right));
+cabin.onPen((stroke, right, width) => room?.pen(stroke, right, width));
 const watch = createWatch(stationNames);
 cabin.onWatch(() => { if (mode === 'seat' && !busy) watch.open(world.snapshot(new Date())); });
 cabin.onStamp(() => { if (mode === 'seat' && !busy) hud.stamp(world.snapshot(new Date())); });

@@ -98,8 +98,8 @@ export interface Cabin {
    * looks[자리]는 그 자리에 앉은 사람의 모습 (Rider.look, 내 자리 포함). 없으면 0.
    */
   setFriends(seats: number[], looks?: number[]): void;
-  /** 내가 큰 창에 획을 시작할 때(빈 목록)와 끝낼 때(그 획) 부를 함수를 정한다. 친구에게 보내는 데 쓴다. right는 오른쪽(부스 B) 큰 창인가. */
-  onPen(listener: (stroke: Stroke, right: boolean) => void): void;
+  /** 큰 창에 획을 시작할 때(빈 목록), 그릴 때(굵기 포함), 끝낼 때(완성된 획) 부를 함수를 정한다. 친구에게 보내는 데 쓴다. right는 오른쪽(부스 B) 큰 창인가. */
+  onPen(listener: (stroke: Stroke, right: boolean, width?: number) => void): void;
   /** 고양이 차장이 내 자리 앞에서 검표 도장을 찍을 때 부를 함수를 정한다. */
   onWatch(listener: () => void): void;
   onStamp(listener: () => void): void;
@@ -107,7 +107,7 @@ export interface Cabin {
    * 친구의 같은 소식을 받는다 (값은 이미 확인된 것). 획은 내 창에도 그려지고,
    * 모두가 손을 뗀 뒤 2초가 지나면 합쳐진 그림이 별자리로 날아간다.
    */
-  friendPen(id: string, stroke: Stroke, right?: boolean): void;
+  friendPen(id: string, stroke: Stroke, right?: boolean, width?: number): void;
   dispose(): void;
 }
 

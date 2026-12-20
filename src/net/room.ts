@@ -4,6 +4,7 @@ import type { Rider, Sky, Stroke } from '../types';
 import { chatLimit, deliveryTracker, type Delivery } from './chat';
 import { CHAT_MAX, clean } from './filter';
 import { NAME_MAX, numbered, readRider, seated, SEATS, settle } from './riders';
+import { packPreview, readPreview, type Preview } from './penPreview';
 import { packPen, readPen, type Pen } from './stroke';
 import { createSwap, readSwap, type SwapNote, type SwapNotice } from './swap';
 
@@ -15,7 +16,7 @@ type RoomEvents = {
   riders(list: Rider[], self: string): void;
   chat(from: Rider, text: string, mine: boolean, delivery?: Delivery): void;
   /** 친구의 창 그림: 빈 획은 그리기 시작, 아니면 다 그린 획. right는 오른쪽 큰 창인가. */
-  pen(from: string, stroke: Stroke, right: boolean): void;
+  pen(from: string, stroke: Stroke, right: boolean, width?: number): void;
   /** 자리 바꾸기: 받은 요청 카드를 띄우거나(이름) 거둔다(null). */
   card(from: string | null): void;
   /** 자리 바꾸기를 청한 사람에게 보이는 안내. */
@@ -42,7 +43,7 @@ export async function enterRoom(code: string, who: { name: string; look: number 
   const chat = room.makeAction<string>('chat');
   const receipts = room.makeAction<string>('chat-ack');
   const deliveries = deliveryTracker();
-  const drawn = room.makeAction<Pen>('pen');
+  const drawn = room.makeAction<Pen | Preview>('pen');
   const swapping = room.makeAction<SwapNote>('swap');
   let riders: Rider[] = [];
   let left = false;
@@ -155,8 +156,11 @@ export async function enterRoom(code: string, who: { name: string; look: number 
   document.addEventListener('visibilitychange', awayChanged);
   drawn.onReceive(({ byteLength }) => byteLength <= 8192);
   drawn.onMessage((value, { userId }) => {
+    if (left || !riders.some(r => r.id === userId)) return;
+    const preview = readPreview(value);
+    if (preview) return on.pen(userId, preview.stroke, preview.right, preview.width);
     const pen = readPen(value);
-    if (pen && riders.some((rider) => rider.id === userId)) on.pen(userId, pen.stroke, pen.right);
+    if (pen) on.pen(userId, pen.stroke, pen.right);
   });
   sync();
   setTimeout(() => {
@@ -216,8 +220,8 @@ export async function enterRoom(code: string, who: { name: string; look: number 
       sync();
     },
     /** 내 창 그림을 친구에게: 빈 획은 그리기 시작, 아니면 다 그린 획. */
-    pen(stroke: Stroke, right: boolean) {
-      void drawn.send(packPen(stroke, right)).catch(() => undefined);
+    pen(stroke: Stroke, right: boolean, width?: number) {
+      void drawn.send(width === undefined ? packPen(stroke, right) : packPreview(stroke, right, width)).catch(() => undefined);
     },
     leave() {
       left = true;

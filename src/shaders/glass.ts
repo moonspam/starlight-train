@@ -92,7 +92,20 @@ export function glassMaterial(wipe?: THREE.Texture) {
   const drawing = wipe ? smoothstep(0.22, 1, fogMode) : float(0);
   const density = mix(U.breath.mul(mix(0.36, 0.09, U.day.mul(U.cloud.oneMinus()).mul(U.veil.oneMinus()))), mix(U.breath, float(1.35), U.day), drawing);
   let fog: F = mix(float(0.85), float(0.6), edge).add(mottle).mul(wipe ? fogMode : float(0.22));
-  if (wipe) fog = fog.mul(mix(texture(wipe, q).r, float(1), fogRegrow));
+  if (wipe) {
+    // 유리에 붙은 미세한 응결 방울과 닦인 자국 양쪽의 얇은 물막.
+    const pane = q.mul(vec2(310, 222));
+    const cell = floor(pane);
+    const seed = hash(cell.x.add(cell.y.mul(317)));
+    const dist = length(fract(pane).sub(vec2(seed, fract(seed.mul(13))).mul(.56).add(.22)));
+    const beads = smoothstep(.06, .21, dist).oneMinus().mul(smoothstep(.68, 1, seed));
+    const mask = texture(wipe, q).r;
+    const rim = mask.mul(mask.oneMinus()).mul(.48);
+    const damp = drawing.mul(beads.mul(.32).add(hash(cell.x.add(cell.y.mul(337))).sub(.5).mul(.065)));
+    // 가장자리부터 김이 차오르며 양 끝에서는 원래 마스크와 완전히 서린 상태에 맞춘다.
+    const recovery = fogRegrow.add(fogRegrow.mul(fogRegrow.oneMinus()).mul(rim.mul(3).add(mottle.mul(2))));
+    fog = fog.add(damp).mul(mix(mask, float(1), recovery.clamp(0, 1)));
+  }
   const inside = faceDirection.greaterThan(0);
   // 김: 램프 빛을 받은 흐린 흰빛
   const fogCol = mix(vec3(0.55, 0.6, 0.75), vec3(0.95, 0.85, 0.72), U.lamp.mul(0.6)).mul(U.sky.mul(mix(float(0.6), float(0.3), U.day)).add(U.lamp.mul(0.35)).add(0.08)); // 낮엔 하늘빛을 덜 받아 하얗게 날지 않게

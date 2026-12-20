@@ -1,3 +1,5 @@
+import { fingerBrush, fingerWidth } from './finger';
+import { rubGlass } from '../systems/sound';
 import { tunnelPass } from './tunnel';
 import { createRideMotion } from './rideMotion';
 import { travelProps } from './travelProps';
@@ -220,11 +222,37 @@ export function createCabin(): Cabin {
   mist('#fff');
   type Line = { right: boolean; points: THREE.Vector2[] }; // 한 획과 그 획을 그은 창
   let strokes: Line[] = [];
-  let drawing: Line | null = null;
+  let drawing: (Line & { width: number; last: number; sent: number; start: number }) | null = null;
   let releaseTimer = -1;  // 손 뗀 뒤 흐른 시간
   let regrow = -1;        // 김이 다시 서리기 시작한 뒤 흐른 시간
-  let penListener: ((stroke: Stroke, right: boolean) => void) | undefined;
+  let penListener: Parameters<Cabin['onPen']>[0] | undefined;
   const pens = new Map<string, number>(); // 그리는 중인 친구 → 기다려 줄 시한
+  const tips = new Map<string, THREE.Vector2>();
+  const trail = makeSlot();
+  root.add(trail.stars, trail.line);
+  trail.opacity.value = .34;
+  const sparks: { p: THREE.Vector3; age: number }[] = [];
+  function sparkle(point: THREE.Vector2, right: boolean) {
+    const glass = mists[Number(right)].glass;
+    if (!glass || mode !== 'window' || right !== rightSide()) return;
+    const p = new THREE.Vector3(BIG.x0 + point.x * (BIG.x1 - BIG.x0), BIG.y0 + point.y * (BIG.y1 - BIG.y0), 0);
+    p.applyMatrix4(glass.matrixWorld).lerp(camera.position, .014);
+    if (sparks.length && sparks.at(-1)!.p.distanceTo(p) < .032) return;
+    sparks.push({ p, age: 0 });
+    if (sparks.length > 10) sparks.shift();
+  }
+  function fadeSparks(dt: number) {
+    if (!sparks.length) return;
+    for (const s of sparks) s.age += dt;
+    while (sparks.length && sparks[0].age >= .36) sparks.shift();
+    trail.stars.visible = sparks.length > 0 && mode === 'window';
+    trail.stars.count = sparks.length;
+    sparks.forEach(({ p, age }, i) => {
+      trail.pos.setXYZ(i, p.x, p.y + age * .044, p.z);
+      trail.size.setX(i, .033 * (1 - age / .36));
+    });
+    trail.pos.needsUpdate = trail.size.needsUpdate = true;
+  }
   const slots = Array.from({ length: MAX_CONSTELLATIONS }, makeSlot);
   for (const sl of slots) root.add(sl.stars, sl.line);
   const ray = new THREE.Raycaster();
@@ -238,18 +266,21 @@ export function createCabin(): Cabin {
     const hit = ray.intersectObject(glass, false)[0];
     return hit?.uv ? hit.uv.clone() : null;
   };
-  const paint = (a: THREE.Vector2, b: THREE.Vector2, right: boolean) => {
-    const { ctx: fctx, tex: fogTex } = mists[Number(right)];
-    const W = fctx.canvas.width, H = fctx.canvas.height;
-    fctx.strokeStyle = '#000';
-    fctx.lineCap = fctx.lineJoin = 'round';
-    fctx.lineWidth = W * 0.045;
-    fctx.beginPath();
-    fctx.moveTo(a.x * W, (1 - a.y) * H);
-    fctx.lineTo(b.x * W, (1 - b.y) * H);
-    fctx.stroke();
-    fogTex.needsUpdate = true;
-  };
+  const brush = fingerBrush();
+  function paint(a: THREE.Vector2, b: THREE.Vector2, right: boolean, width = 1) {
+    const { ctx, tex } = mists[Number(right)];
+    brush(ctx, a, b, width);
+    tex.needsUpdate = true;
+  }
+
+  // 연속된 두 묶음은 끝점 하나를 공유한다. 손을 떼면 예전 탭에도 완성된 획을 보낸다.
+  function flushPreview() {
+    if (!drawing || drawing.start === drawing.points.length - 1) return;
+    const { points, start, right, width } = drawing;
+    penListener?.(points.slice(start).map(p => [p.x, p.y]), right, width);
+    drawing.start = points.length - 1;
+    drawing.sent = drawing.last;
+  }
 
   const down = (e: PointerEvent) => {
     if (tween || trip || tourCut || mode === 'ambient') return;
@@ -258,12 +289,14 @@ export function createCabin(): Cabin {
     if (mode === 'window') {
       const p = glassUV(e);
       if (!p) return;
-      drawing = { right: rightSide(), points: [p] };
+      if (drawing || strokes.length >= MAX_STROKES) return;
+      drawing = { right: rightSide(), points: [p], width: 1, last: e.timeStamp, sent: e.timeStamp, start: 0 };
       strokes.push(drawing);
       releaseTimer = -1;
       penListener?.([], drawing.right);
       if (regrow >= 0) bakeRegrow();
       paint(p, p, drawing.right);
+      sparkle(p, drawing.right);
       drag = { id: e.pointerId, x: e.clientX, y: e.clientY };
     } else {
       drag = { id: e.pointerId, x: e.clientX, y: e.clientY };
@@ -273,10 +306,26 @@ export function createCabin(): Cabin {
     if (!drag || e.pointerId !== drag.id) return;
     if (tapStart && Math.hypot(e.clientX - tapStart.clientX, e.clientY - tapStart.clientY) > 6) tapStart = undefined;
     if (mode === 'window' && drawing) {
-      const p = glassUV(e), last = drawing.points.at(-1)!;
-      if (p && p.distanceTo(last) > 0.006) {
-        paint(last, p, drawing.right);
+      const samples = e.getCoalescedEvents?.();
+      for (const sample of samples?.length ? samples : [e]) {
+        const p = glassUV(sample), last = drawing.points.at(-1)!;
+        // 창틀을 벗어났다가 다시 들어올 때 두 지점을 가로지르는 선이 생기지 않게 한다.
+        if (!p) { endStroke(); break; }
+        if (p.distanceTo(last) < .0025) continue;
+        const speed = p.distanceTo(last) * 1000 / Math.max(5, sample.timeStamp - drawing.last);
+        const pressure = sample.pointerType === 'mouse' ? .5 : sample.pressure || .5;
+        drawing.width = fingerWidth(speed, pressure, drawing.width);
+        drawing.last = sample.timeStamp;
+        paint(last, p, drawing.right, drawing.width);
+        sparkle(p, drawing.right);
         drawing.points.push(p);
+        if (drawing.last - drawing.sent >= 65 || drawing.points.length - drawing.start >= 32) flushPreview();
+        if (drawing.points.length >= 4096) {
+          flushPreview();
+          drawing.points = drawing.points.filter((_, i) => i === 0 || i % 2 === 1);
+          drawing.start = drawing.points.length - 1;
+        }
+        if (sample === (samples?.at(-1) ?? e)) rubGlass(speed);
       }
     } else if (mode === 'seat') {
       yaw += (e.clientX - drag.x) * DRAG;
@@ -305,14 +354,19 @@ export function createCabin(): Cabin {
   /** 그리던 획을 끝낸다: 친구에게 보내고, 2초 뒤 별자리로. */
   function endStroke() {
     if (!drawing) return;
+    flushPreview();
     penListener?.(drawing.points.map((p) => [p.x, p.y]), drawing.right);
     drawing = null;
     releaseTimer = 0;
   }
   /** 친구가 아직 그리는 중인가 (시한이 지난 펜은 잊는다) */
-  function friendDrawing() {
-    for (const [id, until] of pens) if (until < performance.now()) pens.delete(id);
-    return pens.size > 0;
+  function expirePens() {
+    if (!pens.size) return;
+    const now = performance.now();
+    for (const [id, until] of pens) if (until < now) {
+      pens.delete(id);
+      tips.delete(id);
+    }
   }
 
   /** 그린 획 → 유리 위 별 위치 (약 9cm 간격) */
@@ -416,9 +470,11 @@ export function createCabin(): Cabin {
   }
 
   function updateFog(dt: number) {
+    fadeSparks(dt);
+    expirePens();
     if (releaseTimer >= 0 && !drawing) {
       releaseTimer += dt;
-      if (releaseTimer >= 2 && !friendDrawing()) { // 모두 손 떼고 2초 → 선이 빛나며 날아간다, 김이 다시 서리기 시작
+      if (releaseTimer >= 2 && !pens.size) { // 모두 손 떼고 2초 → 선이 빛나며 날아간다, 김이 다시 서리기 시작
         releaseTimer = -1;
         launch();
         regrow = 0;
@@ -1039,6 +1095,7 @@ export function createCabin(): Cabin {
       el.addEventListener('pointermove', move);
       el.addEventListener('pointerup', up);
       el.addEventListener('pointercancel', up);
+      el.addEventListener('lostpointercapture', up);
       onProgress?.(1);
     },
     setQuality,
@@ -1342,13 +1399,34 @@ export function createCabin(): Cabin {
     onPen(listener) { penListener = listener; },
     onWatch(listener) { watchListener = listener; },
     onStamp(listener) { stampListener = listener; },
-    friendPen(id, stroke, right = false) {
-      if (stroke.length === 0) { pens.set(id, performance.now() + PEN_WAIT); return; }
-      pens.delete(id);
-      if (strokes.length >= MAX_STROKES) return;
+    friendPen(id, stroke, right = false, width) {
+      if (!stroke.length) {
+        tips.delete(id);
+        pens.set(id, performance.now() + PEN_WAIT);
+        return;
+      }
+      if (strokes.length >= MAX_STROKES) {
+        pens.delete(id);
+        tips.delete(id);
+        return;
+      }
+      if (width !== undefined && !pens.has(id)) return;
       if (regrow >= 0) bakeRegrow();
       const points = stroke.map(([x, y]) => new THREE.Vector2(x, y));
-      points.forEach((p, i) => paint(points[i - 1] ?? p, p, right));
+      const end = points.at(-1)!;
+      if (width !== undefined) {
+        pens.set(id, performance.now() + PEN_WAIT);
+        if (!tips.has(id)) paint(points[0], points[0], right);
+        for (let i = 1; i < points.length; i++) paint(points[i - 1], points[i], right, width);
+        tips.set(id, end);
+        sparkle(end, right);
+        if (!drawing) releaseTimer = 0;
+        return;
+      }
+      pens.delete(id);
+      // 미리보기 없이 보내는 이전 버전, 한 점만 찍은 획, 끝 묶음이 빠진 경우.
+      if (!tips.get(id)?.equals(end)) points.forEach((p, i) => paint(points[i - 1] ?? p, p, right));
+      tips.delete(id);
       strokes.push({ right, points });
       if (!drawing) releaseTimer = 0;
     },
@@ -1357,6 +1435,7 @@ export function createCabin(): Cabin {
       canvas?.removeEventListener('pointermove', move);
       canvas?.removeEventListener('pointerup', up);
       canvas?.removeEventListener('pointercancel', up);
+      canvas?.removeEventListener('lostpointercapture', up);
       plume?.dispose();
       disposeTrainShadow();
       disposeTree(root); // 객실·외관·유리·별자리 칸·빛가루 등 지오메트리·재질

@@ -3,6 +3,7 @@ import type { Sound, WorldState } from '../types';
 
 // The shutter uses the train's unlocked audio context and existing noise buffer.
 export let playShutter = () => {};
+export let rubGlass = (_speed: number) => {};
 export let playChatChime = () => {};
 
 export function chatChimeReady(now: number, last: number) {
@@ -252,6 +253,22 @@ export function createSound(): Sound {
         gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
         source.connect(filter).connect(gain).connect(ambient);
         source.start(now, 0, 0.09);
+      };
+      // 창을 문지를 때만 기존 바람 소리의 좁은 주파수 대역을 잠깐 연다.
+      const friction = context.createBiquadFilter();
+      friction.type = 'bandpass';
+      friction.Q.value = 2.6;
+      const rub = context.createGain();
+      rub.gain.value = 0;
+      windSource.connect(friction).connect(rub).connect(ambient);
+      rubGlass = speed => {
+        if (muted || !levels.ambient || context.state !== 'running') return;
+        const now = context.currentTime;
+        const motion = Math.min(1, speed * .85);
+        friction.frequency.setTargetAtTime(840 + 1050 * motion, now, .04);
+        rub.gain.cancelScheduledValues(now);
+        rub.gain.setTargetAtTime(.038 * motion, now, .018);
+        rub.gain.setTargetAtTime(0, now + .045, .035);
       };
       let lastChime = -Infinity;
       playChatChime = () => {
