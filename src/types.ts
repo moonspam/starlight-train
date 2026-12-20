@@ -60,6 +60,8 @@ export interface StationScene {
   dispose(): void;
 }
 
+export type AmbientView = 'auto' | 'seat' | 'terrace' | 'exterior';
+
 /**
  * seat: 좌석에서 360° 둘러보기 / window: 김 서린 창 클로즈업(그림)
  * exterior: 열차 밖 3인칭 시점. 열차와 나란히 달리며 풍경이 흘러간다. 드래그로 열차 주위를 둘러본다. 머무는 동안 셔터로 찍는다.
@@ -85,6 +87,7 @@ export interface Cabin {
    * ticketTop은 승차권 윗변의 화면 y(px). 열차를 그 위에 남은 화면의 가운데에 둔다.
    */
   intro(ticketTop: () => number): void;
+  setAmbientView(view: AmbientView): void;
   /** 카메라 전환 연출. 전환이 끝나면 resolve. */
   setMode(mode: CameraMode): Promise<void>;
   /**
@@ -137,6 +140,7 @@ export interface HudHandlers {
   onDraw(): void;     // 창 그림 버튼 (누를 때마다 seat ↔ window)
   onOutside(): void;  // 밖에서 보기 버튼 (누를 때마다 seat ↔ exterior)
   onTerrace(): void;  // 테라스 버튼 (누를 때마다 seat ↔ terrace)
+  onAmbientView(view: AmbientView): void;
   onAmbient(): void;  // 멍 모드 버튼 (seat ↔ ambient)
   onInvite(): void;   // 친구 초대 버튼: 방을 만들고(이미 있으면 그 방) 초대 주소를 복사·공유한다
   onNewRoom(): void;  // 새 객실 열기: 나만 지금 객실에서 나와 새 객실로 옮기고, 새 초대 주소를 복사·공유한다

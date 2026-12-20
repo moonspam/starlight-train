@@ -54,6 +54,7 @@ const hud = createHud({
   onDraw: () => void go(mode === 'window' ? 'seat' : 'window'),
   onOutside: () => void go(mode === 'exterior' ? 'seat' : 'exterior'),
   onTerrace: () => void go(mode === 'terrace' ? 'seat' : 'terrace'),
+  onAmbientView: view => cabin.setAmbientView(view),
   onAmbient: () => void go(mode === 'ambient' ? 'seat' : 'ambient'),
   onInvite: invite,
   onNewRoom() {

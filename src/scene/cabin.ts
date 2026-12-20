@@ -1,3 +1,4 @@
+import { AmbientTour } from './ambientTour';
 import { fingerBrush, fingerWidth } from './finger';
 import { rubGlass } from '../systems/sound';
 import { tunnelPass } from './tunnel';
@@ -71,7 +72,7 @@ const ORBIT_EL = [0.05, THREE.MathUtils.degToRad(17)];
 // 첫 화면 (승차권 뒤): 밖에서 보기보다 멀고 낮은 데서 본다. 열차는 승차권 위쪽에 오도록 화면 높이의 rise만큼 올려 잡는다 (승차권 높이를 알기 전의 값)
 const INTRO = { far: 2, el: 0.1, rise: 0.2 };
 const X_AXIS = new THREE.Vector3(1, 0, 0);
-const TOUR_SHOT_SECONDS = 50;
+
 const TOUR_FADE_SECONDS = 1.2;
 
 // 뒷문 구멍: 폭 ±0.42(문설주 판은 ±0.425), 높이 2.02, 뒷벽 두께 (build_cabin.py의 DOOR)
@@ -94,8 +95,7 @@ export function createCabin(): Cabin {
 
   let mode: CameraMode = 'seat';
   let yaw = 0, pitch = 0;
-  let seatTourYaw = SEAT_TURN;
-  let tourTime = 0;
+  let tour = new AmbientTour();
   let tourCut: { time: number; next: CameraMode; done: () => void } | null = null;
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
   let canvas: HTMLElement | null = null;
@@ -653,7 +653,6 @@ export function createCabin(): Cabin {
       seat.getWorldPosition(SEAT_POS);
       seatOrigin.copy(SEAT_POS);
       yaw = ((seat.userData as { yaw?: number }).yaw ?? 0) + SEAT_TURN;
-      seatTourYaw = yaw;
       pitch = -0.14; // 탁자·찻잔이 들어오게 살짝 내려다본다
     }
     rearDoor = gltf.scene.getObjectByName('door_rear') ?? null;
@@ -1045,28 +1044,28 @@ export function createCabin(): Cabin {
   }
 
   function updateTour(dt: number) {
-    tourTime = reducedMotion.matches ? 0 : tourTime + dt;
-    const shot = Math.floor(tourTime / TOUR_SHOT_SECONDS) % 3;
-    const elapsed = tourTime % TOUR_SHOT_SECONDS;
-    const drift = Math.sin(elapsed / TOUR_SHOT_SECONDS * Math.PI * 2);
-    cameraEffects.outside = shot !== 0;
-    setDoor(shot === 1 ? 1 : 0);
-    if (shot === 2) {
+    const { view, drift, fade } = tour.step(dt, reducedMotion.matches);
+    cameraEffects.outside = view !== 'seat';
+    setDoor(view === 'terrace' ? 1 : 0);
+    if (view === 'exterior') {
       camera.position.copy(orbitPos({ az: ORBIT_START.az + 0.24 * drift, el: ORBIT_START.el + 0.035 * drift }));
       camera.lookAt(TRAIN_CENTER);
       fitFov(extTan());
     } else {
-      camera.position.copy(shot === 0 ? SEAT_POS : TERRACE_POS);
-      camera.position.z += 0.08 * drift;
-      camera.rotation.set(shot === 0 ? -0.14 + 0.035 * drift : -0.2, (shot === 0 ? seatTourYaw : -0.12) + 0.16 * drift, 0);
+      const seated = view === 'seat';
+      camera.position.copy(seated ? SEAT_POS : TERRACE_POS);
+      camera.position.z += .045 * drift;
+      // 어느 쪽 좌석에서든 가까운 창의 중앙을 바라본다.
+      const towardWindow = Math.atan2(SEAT_POS.x - (rightSide() ? R_SIDE.x : L_SIDE.x), SEAT_POS.z);
+      camera.rotation.set(seated ? -.045 + .018 * drift : -.12,
+        (seated ? towardWindow : -.12) + .095 * drift, 0);
       fitFov(seatTan());
     }
-    const distance = Math.min(elapsed, TOUR_SHOT_SECONDS - elapsed);
-    cameraEffects.fade = tourTime < TOUR_FADE_SECONDS
-      ? 0 : 1 - THREE.MathUtils.smoothstep(distance, 0, TOUR_FADE_SECONDS);
+    cameraEffects.fade = fade;
   }
 
   const cabin: Cabin = {
+    setAmbientView(view) { tour.select(view); },
     root,
     camera,
     async load(quality, el, onProgress) {
@@ -1135,7 +1134,7 @@ export function createCabin(): Cabin {
         const previous = cut.time;
         cut.time += reducedMotion.matches ? TOUR_FADE_SECONDS * 2 : dt;
         if (previous < TOUR_FADE_SECONDS && cut.time >= TOUR_FADE_SECONDS) {
-          tourTime = 0;
+          tour = new AmbientTour();
           cutTo(cut.next);
         }
         if (mode === 'ambient') updateTour(dt);
@@ -1287,7 +1286,7 @@ export function createCabin(): Cabin {
       if (next === 'ambient' || prev === 'ambient') {
         // Ambient shots can be outside without a matching trip or manual orbit state.
         return new Promise((done) => {
-          tourCut = { time: cameraEffects.fade * TOUR_FADE_SECONDS, next, done };
+          tourCut = { time: Math.min(cameraEffects.fade, .999) * TOUR_FADE_SECONDS, next, done };
         });
       }
       if (reducedMotion.matches) {
@@ -1372,7 +1371,6 @@ export function createCabin(): Cabin {
       const diagonal = target.yaw + SEAT_TURN * (target.pos.x < 0 ? 1 : -1) * (Math.cos(target.yaw) > 0 ? 1 : -1);
       const view = other ? Math.atan2(target.pos.x - other.pos.x, target.pos.z - other.pos.z) : diagonal;
       SEAT_POS.copy(target.pos);
-      seatTourYaw = diagonal; // 멍 모드의 자리 장면은 늘 창 쪽
       seatOrigin.copy(target.pos);
       if (mode !== 'seat' || tween || trip || tourCut || reducedMotion.matches) {
         yaw = view;

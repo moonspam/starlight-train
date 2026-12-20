@@ -171,7 +171,7 @@ export function createHud(handlers: HudHandlers, invited: boolean, ena = false):
   desk.onsubmit = (event) => event.preventDefault();
   const controls = root.querySelector('nav')!;
   const [draw, outside, terrace, ambientEntry, back, shutter] = controls.querySelectorAll('button');
-  const ambient = createAmbient(root, handlers.onAmbient);
+  const ambient = createAmbient(root, handlers.onAmbient, handlers.onAmbientView, stationNames);
   const { guide, patches } = createGuide(root);
   root.querySelector<HTMLButtonElement>('.train-guide-open')!.onclick = guide;
   root.querySelector<HTMLButtonElement>('.train-patches-open')!.onclick = patches;
